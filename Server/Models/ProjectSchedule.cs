@@ -27,6 +27,11 @@ namespace Server.Models
         /// from the project queue and uses it as UserInput for that run.</summary>
         public bool UsePromptQueue { get; set; } = false;
 
+        /// <summary>Con la cola de prompts activa: cada vez que la cola se queda sin
+        /// ejecuciones pendientes, el planificador lee todas las ejecuciones pasadas y
+        /// genera solo las siguientes tematicas, sin que nadie las escriba.</summary>
+        public bool AutoPlanTopics { get; set; } = false;
+
         public DateTime? LastRunAt { get; set; }
         public DateTime? NextRunAt { get; set; }
         public DateTime CreatedAt { get; set; }

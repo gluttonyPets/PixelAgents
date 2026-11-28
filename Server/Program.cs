@@ -2375,6 +2375,7 @@ app.MapPost("/api/projects/{id}/duplicate", async (
             VariablesJson = sourceSchedule.VariablesJson,
             UseHistory = sourceSchedule.UseHistory,
             UsePromptQueue = sourceSchedule.UsePromptQueue,
+            AutoPlanTopics = sourceSchedule.AutoPlanTopics,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         });
@@ -3791,7 +3792,7 @@ app.MapGet("/api/projects/{projectId:guid}/schedule", async (
         schedule.CronExpression, schedule.TimeZone, schedule.UserInput, schedule.UseHistory, schedule.UsePromptQueue,
         schedule.LastRunAt, schedule.NextRunAt,
         schedule.CreatedAt, schedule.UpdatedAt,
-        ExecutionVariables.Parse(schedule.VariablesJson)));
+        ExecutionVariables.Parse(schedule.VariablesJson), schedule.AutoPlanTopics));
 }).RequireAuthorization();
 
 // Proyecta las proximas ejecuciones programadas encadenando el cron sobre si mismo.
@@ -3869,6 +3870,7 @@ app.MapPost("/api/projects/{projectId:guid}/schedule", async (
         VariablesJson = ExecutionVariables.Serialize(req.Variables),
         UseHistory = req.UseHistory,
         UsePromptQueue = req.UsePromptQueue,
+        AutoPlanTopics = req.AutoPlanTopics,
         NextRunAt = nextRun,
         CreatedAt = now,
         UpdatedAt = now
@@ -3882,7 +3884,7 @@ app.MapPost("/api/projects/{projectId:guid}/schedule", async (
         schedule.CronExpression, schedule.TimeZone, schedule.UserInput, schedule.UseHistory, schedule.UsePromptQueue,
         schedule.LastRunAt, schedule.NextRunAt,
         schedule.CreatedAt, schedule.UpdatedAt,
-        ExecutionVariables.Parse(schedule.VariablesJson)));
+        ExecutionVariables.Parse(schedule.VariablesJson), schedule.AutoPlanTopics));
 }).RequireAuthorization();
 
 app.MapPut("/api/projects/{projectId:guid}/schedule", async (
@@ -3904,6 +3906,7 @@ app.MapPut("/api/projects/{projectId:guid}/schedule", async (
     schedule.IsEnabled = req.IsEnabled;
     schedule.UseHistory = req.UseHistory;
     schedule.UsePromptQueue = req.UsePromptQueue;
+    schedule.AutoPlanTopics = req.AutoPlanTopics;
     schedule.NextRunAt = req.IsEnabled
         ? Server.Services.Scheduler.SchedulerBackgroundService.ComputeNextRun(req.CronExpression, req.TimeZone, now)
         : null;
@@ -3916,7 +3919,7 @@ app.MapPut("/api/projects/{projectId:guid}/schedule", async (
         schedule.CronExpression, schedule.TimeZone, schedule.UserInput, schedule.UseHistory, schedule.UsePromptQueue,
         schedule.LastRunAt, schedule.NextRunAt,
         schedule.CreatedAt, schedule.UpdatedAt,
-        ExecutionVariables.Parse(schedule.VariablesJson)));
+        ExecutionVariables.Parse(schedule.VariablesJson), schedule.AutoPlanTopics));
 }).RequireAuthorization();
 
 app.MapDelete("/api/projects/{projectId:guid}/schedule", async (

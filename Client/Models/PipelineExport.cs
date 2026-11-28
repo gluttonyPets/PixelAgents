@@ -338,6 +338,7 @@ public static class PipelineExporter
         ["zonaHoraria"] = s.TimeZone,
         ["promptFijo"] = Trimmed(s.UserInput),
         ["usaColaDePrompts"] = s.UsePromptQueue,
+        ["tematicasAutomaticas"] = s.AutoPlanTopics,
         ["noRepiteTematicas"] = s.UseHistory,
         ["ultimaEjecucionUtc"] = s.LastRunAt?.ToString("yyyy-MM-ddTHH:mm:ssZ"),
         ["proximaEjecucionUtc"] = s.NextRunAt?.ToString("yyyy-MM-ddTHH:mm:ssZ"),

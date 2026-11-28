@@ -1863,6 +1863,10 @@ else
                                 <input type="checkbox" @bind="_schedUsePromptQueue" />
                                 <span>Usar cola de prompts del planificador en cada ejecucion programada</span>
                             </label>
+                            <label class="execute-history-toggle" title="Cuando la cola se quede sin ejecuciones, el planificador lee todas las ejecuciones pasadas y genera 10 tematicas nuevas, sin repetir ninguna">
+                                <input type="checkbox" @bind="_schedAutoPlanTopics" disabled="@(!_schedUsePromptQueue)" />
+                                <span>Tematicas automaticas: generar 10 nuevas cuando se acabe la cola</span>
+                            </label>
 
                             <div style="display: flex; gap: 0.5rem; align-items: center; margin-top: 0.3rem;">
                                 <button class="btn btn-primary" @onclick="SaveSchedule" disabled="@_schedSaving">
@@ -2456,6 +2460,7 @@ else
     private string _schedUserInput = "";
     private bool _schedUseHistory = true;
     private bool _schedUsePromptQueue;
+    private bool _schedAutoPlanTopics;
     private string? _schedError;
     private bool _schedSuccess;
     private bool _schedSaving;
@@ -2766,6 +2771,7 @@ else
                     : new(_schedule.Variables, StringComparer.OrdinalIgnoreCase);
                 _schedUseHistory = _schedule.UseHistory;
                 _schedUsePromptQueue = _schedule.UsePromptQueue;
+                _schedAutoPlanTopics = _schedule.AutoPlanTopics;
                 // Try to detect preset from cron
                 DetectPresetFromCron(_schedule.CronExpression);
             }
@@ -2985,7 +2991,7 @@ else
             {
                 var (ok, result, error) = await Api.CreateScheduleAsync(ProjectId,
                     new CreateScheduleRequest(cron, _schedTimeZone, input, _schedUseHistory, _schedUsePromptQueue,
-                        BuildVariablePayload(_schedVariableValues)));
+                        BuildVariablePayload(_schedVariableValues), _schedUsePromptQueue && _schedAutoPlanTopics));
                 if (ok)
                 {
                     _schedule = result;
@@ -2998,7 +3004,7 @@ else
             {
                 var (ok, result, error) = await Api.UpdateScheduleAsync(ProjectId,
                     new UpdateScheduleRequest(cron, _schedTimeZone, input, _schedule.IsEnabled, _schedUseHistory, _schedUsePromptQueue,
-                        BuildVariablePayload(_schedVariableValues)));
+                        BuildVariablePayload(_schedVariableValues), _schedUsePromptQueue && _schedAutoPlanTopics));
                 if (ok)
                 {
                     _schedule = result;
@@ -3027,7 +3033,7 @@ else
 
             var (ok, result, error) = await Api.UpdateScheduleAsync(ProjectId,
                 new UpdateScheduleRequest(cron, tz, input, newEnabled, _schedule.UseHistory, _schedule.UsePromptQueue,
-                    _schedule.Variables));
+                    _schedule.Variables, _schedule.AutoPlanTopics));
             if (ok)
             {
                 _schedule = result;

@@ -38,6 +38,19 @@ namespace Server.Services.Ai
             IReadOnlyDictionary<string, string>? currentVariables = null,
             CancellationToken ct = default);
 
+        /// <summary>
+        /// Modo automatico: sin que el usuario diga nada, lee TODAS las ejecuciones pasadas
+        /// del proyecto (prompt y resumen de lo producido) y propone las siguientes
+        /// <paramref name="count"/> tematicas, nuevas y coherentes con la linea del proyecto.
+        /// No guarda nada: el llamador decide que hacer con las propuestas.
+        /// </summary>
+        Task<PromptPlannerResult> GenerateAutoAsync(
+            UserDbContext db,
+            Guid projectId,
+            string modelName,
+            int count,
+            CancellationToken ct = default);
+
         IReadOnlyList<PromptPlannerModelOption> GetAvailableModels();
     }
 
@@ -55,6 +68,20 @@ namespace Server.Services.Ai
     public class PromptPlannerService : IPromptPlannerService
     {
         private const string PlannerProvider = "OpenAI";
+
+        /// <summary>Modelo con el que el planificador automatico genera las tematicas.</summary>
+        public const string AutoModel = "gpt-6.1-sol";
+
+        /// <summary>Tematicas que genera el modo automatico cada vez que se acaba la cola.</summary>
+        public const int AutoCount = 10;
+
+        /// <summary>Tope de ejecuciones pasadas que se le pasan al modelo en el modo automatico.
+        /// Se leen todas hasta este limite (las mas recientes si hay mas).</summary>
+        private const int MaxHistoryExecutions = 300;
+
+        /// <summary>Recorte del prompt y del resumen de cada ejecucion pasada.</summary>
+        private const int HistoryInputLength = 200;
+        private const int HistorySummaryLength = 400;
 
         // Los modelos actuales van primero: el primero de la lista es el que la UI
         // preselecciona. GPT-6.1 Sol va delante porque rinde mas que 5.6 Terra y
@@ -130,6 +157,74 @@ namespace Server.Services.Ai
                 (project, variables, folders) => BuildPlannerPrompt(
                     count, instructions, project.Context, variables, alreadyPlanned, today, folders),
                 ct);
+        }
+
+        public async Task<PromptPlannerResult> GenerateAutoAsync(
+            UserDbContext db,
+            Guid projectId,
+            string modelName,
+            int count,
+            CancellationToken ct = default)
+        {
+            if (count < 1 || count > 50)
+                return new PromptPlannerResult(false, new(), "La cantidad debe estar entre 1 y 50");
+
+            var history = await LoadExecutionHistoryAsync(db, projectId, ct);
+            var alreadyPlanned = await LoadPlannedTopicsAsync(db, projectId, includePending: true, ct);
+            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+            return await AskModelAsync(
+                db, projectId, modelName, count,
+                (project, variables, folders) => BuildPlannerPrompt(
+                    count, AutoInstructions, project.Context, variables, alreadyPlanned, today, folders, history),
+                ct);
+        }
+
+        private const string AutoInstructions =
+@"Nadie te ha dado un tema: decide tu las proximas tematicas. Deduce del contexto del proyecto y del
+historial completo de ejecuciones pasadas cual es la linea editorial, que publico tiene y que
+temas ya se han cubierto, y propon temas nuevos que encajen con esa linea y que aporten algo que
+aun no se haya hecho. Cubre angulos y subtemas distintos a los ya tratados; si el historial
+muestra que un area se ha explotado mucho, pasa a otras.";
+
+        /// <summary>
+        /// Ejecuciones pasadas del proyecto, de la mas antigua a la mas reciente, cada una
+        /// como una linea con su fecha, su prompt y el resumen de lo que produjo.
+        /// </summary>
+        public static async Task<List<string>> LoadExecutionHistoryAsync(
+            UserDbContext db, Guid projectId, CancellationToken ct = default)
+        {
+            var rows = await db.ProjectExecutions
+                .Where(e => e.ProjectId == projectId && e.Status == "Completed")
+                .OrderByDescending(e => e.CompletedAt ?? e.CreatedAt)
+                .Take(MaxHistoryExecutions)
+                .Select(e => new { Date = e.CompletedAt ?? e.CreatedAt, e.UserInput, e.ExecutionSummary })
+                .ToListAsync(ct);
+
+            return rows
+                .OrderBy(r => r.Date)
+                .Select(r => FormatHistoryLine(r.Date, r.UserInput, r.ExecutionSummary))
+                .Where(l => l.Length > 0)
+                .ToList();
+        }
+
+        public static string FormatHistoryLine(DateTime date, string? userInput, string? summary)
+        {
+            var input = Shorten(userInput, HistoryInputLength);
+            var made = Shorten(summary, HistorySummaryLength);
+            if (input.Length == 0 && made.Length == 0) return "";
+
+            var parts = new List<string>();
+            if (input.Length > 0) parts.Add($"Prompt: {input}");
+            if (made.Length > 0) parts.Add($"Resultado: {made}");
+            return $"({date:yyyy-MM-dd}) " + string.Join(" | ", parts);
+        }
+
+        private static string Shorten(string? text, int max)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return "";
+            var flat = string.Join(" ", text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)).Trim();
+            return flat.Length <= max ? flat : flat[..max].TrimEnd() + "...";
         }
 
         public async Task<PromptPlannerResult> DraftAsync(
@@ -254,11 +349,18 @@ namespace Server.Services.Ai
             IReadOnlyList<ProjectVariable> variables,
             IReadOnlyList<string>? alreadyPlanned = null,
             DateOnly? today = null,
-            IReadOnlyDictionary<string, List<string>>? folderOptions = null)
+            IReadOnlyDictionary<string, List<string>>? folderOptions = null,
+            IReadOnlyList<string>? executionHistory = null)
         {
             var ctxBlock = string.IsNullOrWhiteSpace(projectContext)
                 ? ""
                 : $"\n\nContexto del proyecto:\n{projectContext.Trim()}";
+
+            var historyBlock = executionHistory is { Count: > 0 }
+                ? "\n\nHistorial completo de ejecuciones pasadas (de la mas antigua a la mas reciente). "
+                    + "Todo esto YA se ha hecho: no lo repitas ni propongas variaciones casi iguales:\n"
+                    + string.Join("\n", executionHistory.Select(l => $"- {l}"))
+                : "";
 
             var dateBlock = today is { } date
                 ? $"\n\nFecha de hoy: {date:yyyy-MM-dd}. Tenla en cuenta si lo que pide el usuario es de temporada o de actualidad."
@@ -275,7 +377,7 @@ namespace Server.Services.Ai
             return
 $@"Eres un estratega de contenidos que planifica las proximas ejecuciones de un pipeline de IA.
 El usuario te dice sobre que quiere las proximas ejecuciones y tu trabajo es encontrar {temas}
-dentro de lo que pide y dedicar una ejecucion a cada una.{ctxBlock}{dateBlock}
+dentro de lo que pide y dedicar una ejecucion a cada una.{ctxBlock}{historyBlock}{dateBlock}
 
 Lo que pide el usuario para las proximas ejecuciones:
 {instructions.Trim()}

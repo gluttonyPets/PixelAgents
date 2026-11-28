@@ -179,6 +179,20 @@ namespace Server.Services.Scheduler
                         }
                     }
 
+                    // Tematicas automaticas: la cola esta vacia, el planificador genera las
+                    // siguientes leyendo todo el historial y esta ejecucion usa la primera.
+                    if (schedule.UsePromptQueue && schedule.AutoPlanTopics && consumedPrompt is null
+                        && await TryAutoPlanAsync(db, schedule, dbName, ct))
+                    {
+                        consumedPrompt = await db.PlannedPrompts
+                            .Where(p => p.ProjectId == schedule.ProjectId && p.Status == PlannedPromptStatus.Pending)
+                            .OrderBy(p => p.OrderIndex)
+                            .ThenBy(p => p.CreatedAt)
+                            .FirstOrDefaultAsync(ct);
+                        if (consumedPrompt is not null)
+                            effectiveInput = consumedPrompt.Content;
+                    }
+
                     // Planner enabled ("usar planificador") but there is no prompt to run:
                     // no pending planned prompt and no static UserInput fallback. Instead of
                     // running the pipeline with an empty initial prompt, ask the user (via
@@ -233,6 +247,15 @@ namespace Server.Services.Scheduler
                         consumedPrompt.UsedAt = DateTime.UtcNow;
                         consumedPrompt.UpdatedAt = DateTime.UtcNow;
                         await db.SaveChangesAsync(ct);
+
+                        // Se ha gastado la ultima de la cola: se rellena ya, para que la
+                        // siguiente ejecucion programada encuentre las tematicas listas.
+                        if (schedule.AutoPlanTopics
+                            && !await db.PlannedPrompts.AnyAsync(p =>
+                                p.ProjectId == schedule.ProjectId && p.Status == PlannedPromptStatus.Pending, ct))
+                        {
+                            await TryAutoPlanAsync(db, schedule, dbName, ct);
+                        }
                     }
 
                     _log.LogInformation("Schedule {Id} executed for project {ProjectId}{Queue}",
@@ -288,6 +311,101 @@ namespace Server.Services.Scheduler
                         schedule.Id, schedule.ProjectId);
                     // NextRunAt was already advanced above, so we don't get stuck.
                 }
+            }
+        }
+
+        /// <summary>
+        /// Genera <see cref="PromptPlannerService.AutoCount"/> tematicas nuevas leyendo todas las
+        /// ejecuciones pasadas y las anade al final de la cola. Devuelve true si se anadio alguna;
+        /// un fallo (sin API Key, modelo caido...) solo se registra y no corta la ejecucion.
+        /// </summary>
+        private async Task<bool> TryAutoPlanAsync(
+            UserDbContext db, ProjectSchedule schedule, string dbName, CancellationToken ct)
+        {
+            try
+            {
+                using var scope = _sp.CreateScope();
+                var planner = scope.ServiceProvider.GetRequiredService<IPromptPlannerService>();
+
+                var result = await planner.GenerateAutoAsync(
+                    db, schedule.ProjectId, PromptPlannerService.AutoModel, PromptPlannerService.AutoCount, ct);
+                if (!result.Success || result.Prompts.Count == 0)
+                {
+                    _log.LogWarning(
+                        "Schedule {Id}: auto-planning failed for project {ProjectId}: {Error}",
+                        schedule.Id, schedule.ProjectId, result.Error ?? "sin resultados");
+                    return false;
+                }
+
+                var now = DateTime.UtcNow;
+                var maxOrder = await db.PlannedPrompts
+                    .Where(p => p.ProjectId == schedule.ProjectId)
+                    .Select(p => (int?)p.OrderIndex)
+                    .MaxAsync(ct) ?? -1;
+
+                var idx = maxOrder + 1;
+                foreach (var draft in result.Prompts)
+                {
+                    db.PlannedPrompts.Add(new PlannedPrompt
+                    {
+                        Id = Guid.NewGuid(),
+                        ProjectId = schedule.ProjectId,
+                        OrderIndex = idx++,
+                        Content = draft.Content,
+                        Topic = draft.Topic,
+                        VariablesJson = ExecutionVariables.Serialize(draft.Variables),
+                        Status = PlannedPromptStatus.Pending,
+                        CreatedAt = now,
+                        UpdatedAt = now,
+                    });
+                }
+                await db.SaveChangesAsync(ct);
+
+                _log.LogInformation("Schedule {Id}: auto-planned {Count} topic(s) for project {ProjectId}",
+                    schedule.Id, result.Prompts.Count, schedule.ProjectId);
+
+                await NotifyAutoPlanAsync(db, schedule.ProjectId, result.Prompts, scope, ct);
+                return true;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _log.LogError(ex, "Schedule {Id}: auto-planning crashed for project {ProjectId}",
+                    schedule.Id, schedule.ProjectId);
+                return false;
+            }
+        }
+
+        /// <summary>Avisa por Telegram (si el proyecto lo tiene) de las tematicas generadas.</summary>
+        private async Task NotifyAutoPlanAsync(
+            UserDbContext db, Guid projectId, List<PlannedPromptDraft> prompts,
+            IServiceScope scope, CancellationToken ct)
+        {
+            try
+            {
+                var project = await db.Projects
+                    .Include(p => p.TelegramConnection)
+                    .FirstOrDefaultAsync(p => p.Id == projectId, ct);
+                if (project?.TelegramConnection is null) return;
+
+                var telegram = scope.ServiceProvider.GetRequiredService<TelegramService>();
+                var config = new TelegramConfig
+                {
+                    BotToken = project.TelegramConnection.BotToken,
+                    ChatId = project.TelegramConnection.ChatId,
+                };
+                var topics = string.Join("\n", prompts.Select((d, i) =>
+                    $"{i + 1}. {PromptPlannerService.TopicLabel(d.Topic, d.Content)}"));
+                await telegram.SendTextMessageAsync(config,
+                    $"🗓️ Se acabó la cola de \"{project.Name}\": he generado {prompts.Count} temáticas nuevas " +
+                    $"a partir de todas las ejecuciones anteriores:\n{topics}");
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "Could not notify auto-planned topics for project {ProjectId}", projectId);
             }
         }
 

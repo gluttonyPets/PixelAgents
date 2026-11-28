@@ -409,14 +409,14 @@ public record DirectoryIndexPreviewResponse(
     List<string> Folders, List<DirectoryIndexEntryResponse> Files, List<string> Errors);
 
 // ── Schedule ──
-public record CreateScheduleRequest(string CronExpression, string TimeZone, string? UserInput, bool UseHistory = true, bool UsePromptQueue = false, Dictionary<string, string>? Variables = null);
-public record UpdateScheduleRequest(string CronExpression, string TimeZone, string? UserInput, bool IsEnabled, bool UseHistory = true, bool UsePromptQueue = false, Dictionary<string, string>? Variables = null);
+public record CreateScheduleRequest(string CronExpression, string TimeZone, string? UserInput, bool UseHistory = true, bool UsePromptQueue = false, Dictionary<string, string>? Variables = null, bool AutoPlanTopics = false);
+public record UpdateScheduleRequest(string CronExpression, string TimeZone, string? UserInput, bool IsEnabled, bool UseHistory = true, bool UsePromptQueue = false, Dictionary<string, string>? Variables = null, bool AutoPlanTopics = false);
 public record ScheduleResponse(
     Guid Id, Guid ProjectId, bool IsEnabled, string CronExpression, string TimeZone,
     string? UserInput, bool UseHistory, bool UsePromptQueue,
     DateTime? LastRunAt, DateTime? NextRunAt,
     DateTime CreatedAt, DateTime UpdatedAt,
-    Dictionary<string, string>? Variables = null);
+    Dictionary<string, string>? Variables = null, bool AutoPlanTopics = false);
 
 // ── Prompt Builder ──
 public record PromptBuilderModelOption(string Provider, string ModelName, string DisplayName);

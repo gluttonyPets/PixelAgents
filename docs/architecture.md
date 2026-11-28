@@ -277,6 +277,13 @@ pipeline. El input de cada corrida se decide asi:
 - Si el schedule tiene `UsePromptQueue` (checkbox "usar planificador"), consume el siguiente
   `PlannedPrompt` pendiente de la cola del proyecto (por `OrderIndex`) y lo usa como input.
 - Si la cola esta vacia, cae al `UserInput` estatico del schedule.
+- Con `AutoPlanTopics` (checkbox "tematicas automaticas", requiere la cola) el scheduler llama a
+  `PromptPlannerService.GenerateAutoAsync` cada vez que la cola se queda sin pendientes —al gastar
+  la ultima, o al arrancar una corrida con la cola vacia—. El modelo recibe el contexto del proyecto
+  y el historial de todas las ejecuciones completadas (prompt + resumen, hasta 300) ademas de lo que
+  ya esta en la cola, y genera 10 tematicas nuevas que se anaden al final. Si falla (sin API Key...)
+  solo se registra y la ejecucion sigue su camino habitual; si el proyecto tiene Telegram, se avisa
+  con la lista de temas.
 
 Cuando el proyecto declara variables, una ejecucion planificada no es solo un prompt: cada
 `PlannedPrompt` guarda tambien el valor de esas variables (`PlannedPrompts.VariablesJson`).
