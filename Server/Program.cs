@@ -3641,10 +3641,8 @@ app.MapMethods("/api/public/files/{tenant}/{executionId}/{fileId}/{fileName}", n
         var fullPath = ResolveFilePath(mediaRoot, exec.WorkspacePath, file.FilePath, logger);
         if (fullPath is null) return Results.NotFound();
 
-        var bytes = await File.ReadAllBytesAsync(fullPath);
-        // Serve inline (not as an attachment) so external image validators accept it.
-        httpContext.Response.Headers.ContentDisposition = "inline";
-        return Results.File(bytes, file.ContentType);
+        // Streaming + Range: Buffer/TikTok rechazan los videos si no pueden pedirlos por trozos.
+        return PublicFileResult.Create(httpContext, fullPath, file.ContentType);
     }
 });
 
@@ -3725,10 +3723,7 @@ app.MapMethods($"{FileDirectoryIndex.PublicRoute}/{{tenant}}/{{moduleId:guid}}/{
         var fullPath = FileDirectoryPublisher.ResolveDiskPath(mediaRoot, file);
         if (fullPath is null) return Results.NotFound();
 
-        // Inline, igual que el resto de ficheros publicos: los validadores de
-        // URL externos rechazan las respuestas marcadas como descarga adjunta.
-        httpContext.Response.Headers.ContentDisposition = "inline";
-        return Results.File(await File.ReadAllBytesAsync(fullPath), file.ContentType);
+        return PublicFileResult.Create(httpContext, fullPath, file.ContentType);
     }
 });
 

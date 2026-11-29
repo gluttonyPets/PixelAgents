@@ -176,6 +176,7 @@ También puedes probar acceder directamente a un archivo público (copia una URL
 2. Tu router no esté bloqueando el puerto (si estás detrás de NAT, necesitas port forwarding)
 3. No estés usando HTTPS en la configuración (a menos que tengas certificado SSL configurado)
 4. La URL pública sea accesible desde internet (prueba desde tu móvil con datos, no WiFi)
+5. Si falla con un vídeo ("Video could not be read from its URL"), que la URL responda a `Range` con 206: ver `docs/fixes/BUFFER_VIDEO_RANGE.md`. Para vídeo es recomendable HTTPS con dominio.
 
 ### La URL en los logs sigue mostrando localhost
 
