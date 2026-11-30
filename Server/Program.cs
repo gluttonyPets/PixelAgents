@@ -107,6 +107,12 @@ builder.Services.AddHostedService<Server.Services.Telegram.TelegramPollingServic
 builder.Services.AddHostedService<Server.Services.Scheduler.SchedulerBackgroundService>();
 builder.Services.AddHostedService<Server.Services.Scheduler.StaleInteractionResumeService>();
 builder.Services.AddHostedService<Server.Services.Triggers.TriggerBackgroundService>();
+// --- Agentes (docs/AGENTES.md) ---
+builder.Services.AddScoped<Server.Services.Agents.SkillDescriptionService>();
+builder.Services.AddSingleton<Server.Services.Agents.AgentRuntime>();
+builder.Services.AddSingleton<Server.Services.Agents.AgentBotDirectory>();
+builder.Services.AddScoped<Server.Services.Agents.AgentTelegramRouter>();
+builder.Services.AddHostedService<Server.Services.Agents.AgentSchedulerBackgroundService>();
 builder.Services.AddTransient<IPipelineExecutor, GraphPipelineExecutor>();
 builder.Services.AddScoped<IPromptPlannerService, PromptPlannerService>();
 builder.Services.AddScoped<IPromptBuilderService, PromptBuilderService>();
@@ -4372,27 +4378,9 @@ app.MapGet("/api/buffer/channels", async (
 var socialPlatforms = new[] { "instagram", "tiktok", "pinterest", "threads" };
 
 // Registra o elimina el webhook de Telegram para un bot token segun haya o no URL publica.
-async Task EnsureTelegramWebhookAsync(Server.Services.Telegram.TelegramService telegram, string botToken)
-{
-    if (string.IsNullOrWhiteSpace(botToken)) return;
-    var baseUrl = builder.Configuration["Telegram:WebhookBaseUrl"]
-        ?? builder.Configuration["BaseUrl"]
-        ?? "";
-    try
-    {
-        // Telegram solo acepta webhooks HTTPS: con http el setWebhook fallaba y se funciona
-        // por polling, que necesita que no haya ningun webhook registrado.
-        if (string.IsNullOrWhiteSpace(baseUrl)
-            || !baseUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            await telegram.DeleteWebhookAsync(botToken);
-        else
-            await telegram.SetWebhookAsync(botToken, $"{baseUrl.TrimEnd('/')}/api/webhooks/telegram");
-    }
-    catch (Exception ex)
-    {
-        Console.WriteLine($"Warning: Could not set Telegram webhook: {ex.Message}");
-    }
-}
+async Task EnsureTelegramWebhookAsync(Server.Services.Telegram.TelegramService telegram, string botToken) =>
+    await telegram.EnsureWebhookAsync(botToken,
+        builder.Configuration["Telegram:WebhookBaseUrl"] ?? builder.Configuration["BaseUrl"]);
 
 app.MapGet("/api/social-connections", async (
     HttpContext ctx, UserManager<ApplicationUser> um, ITenantDbContextFactory factory) =>
@@ -4495,6 +4483,8 @@ app.MapGet("/api/messaging-connections", async (
 
     var conns = await db.MessagingConnections.OrderByDescending(c => c.CreatedAt).ToListAsync();
     var refs = await db.Projects.Where(p => p.DeletedAt == null).Select(p => p.TelegramConnectionId).ToListAsync();
+    // Los agentes tambien usan estos bots (uno por agente): cuentan como uso.
+    refs.AddRange(await db.Agents.Select(a => a.MessagingConnectionId).ToListAsync());
 
     var result = conns.Select(c => new MessagingConnectionResponse(
         c.Id, c.Name, c.Provider, c.ChatId, c.CreatedAt, c.UpdatedAt,
@@ -4820,7 +4810,8 @@ app.MapPut("/api/projects/{projectId:guid}/connections", async (
 // ==================== Telegram Webhook Endpoint ====================
 
 app.MapPost("/api/webhooks/telegram", async (
-    HttpContext ctx, Server.Services.Telegram.TelegramUpdateHandler handler) =>
+    HttpContext ctx, Server.Services.Telegram.TelegramUpdateHandler handler,
+    Server.Services.Agents.AgentBotDirectory agentBots, Server.Services.Agents.AgentTelegramRouter agentRouter) =>
 {
     using var reader = new StreamReader(ctx.Request.Body);
     var body = await reader.ReadToEndAsync();
@@ -4829,9 +4820,16 @@ app.MapPost("/api/webhooks/telegram", async (
     try { json = System.Text.Json.JsonDocument.Parse(body).RootElement; }
     catch { return Results.Ok(); }
 
+    // Bot de un agente (?bot=): lo atiende el agente salvo que sea una interaccion de pipeline.
+    var agentBot = await agentBots.FindByTokenIdAsync(ctx.Request.Query["bot"].FirstOrDefault());
+    if (await agentRouter.TryHandleAsync(json, agentBot))
+        return Results.Ok();
+
     await handler.ProcessUpdateAsync(json);
     return Results.Ok();
 });
+
+Server.Endpoints.AgentEndpoints.Map(app);
 
 app.MapHub<ExecutionHub>("/hubs/execution");
 

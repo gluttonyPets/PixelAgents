@@ -1,0 +1,147 @@
+@page "/agentes"
+@inject ApiClient Api
+@inject NavigationManager Nav
+
+@* Agentes: capa por encima de los pipelines. Cada agente tiene unas indicaciones, unas
+   skills (pipelines que puede lanzar), un bot de Telegram y una frecuencia con la que se
+   despierta a trabajar. Ver docs/AGENTES.md. *@
+
+<div class="page-header">
+    <div class="page-title">
+        <h2>Agentes</h2>
+        <p>Asistentes que trabajan solos con tus pipelines como skills y hablan contigo por Telegram.</p>
+    </div>
+    <div class="page-actions">
+        <button class="btn btn-primary" @onclick="OpenCreate"><i class="bi bi-plus-lg"></i> Nuevo agente</button>
+    </div>
+</div>
+
+@if (!_loaded)
+{
+    <PageLoader Variant="cards" Rows="3" Label="Cargando agentes..." />
+}
+else if (_agents.Count == 0)
+{
+    <div class="apikeys-empty">
+        <div class="apikeys-empty-icon"><i class="bi bi-robot"></i></div>
+        <div class="apikeys-empty-title">Aun no tienes agentes</div>
+        <div class="apikeys-empty-desc">
+            Crea uno, dale indicaciones, asignale pipelines como skills y conectale un bot de Telegram.
+        </div>
+    </div>
+}
+else
+{
+    <div class="stat-row">
+        <div class="stat-tile">
+            <span class="stat-icon tone-violet"><i class="bi bi-robot"></i></span>
+            <div><strong>@_agents.Count</strong><span>Agentes</span></div>
+        </div>
+        <div class="stat-tile">
+            <span class="stat-icon tone-green"><i class="bi bi-alarm"></i></span>
+            <div><strong>@_agents.Count(a => a.IsEnabled && a.WakeEnabled)</strong><span>Se despiertan solos</span></div>
+        </div>
+        <div class="stat-tile">
+            <span class="stat-icon tone-cyan"><i class="bi bi-telegram"></i></span>
+            <div><strong>@_agents.Count(a => a.HasTelegram)</strong><span>Con Telegram</span></div>
+        </div>
+        <div class="stat-tile">
+            <span class="stat-icon tone-amber"><i class="bi bi-hourglass-split"></i></span>
+            <div><strong>@_agents.Sum(a => a.PendingApprovals)</strong><span>Pendientes de aprobar</span></div>
+        </div>
+    </div>
+
+    <div class="agent-grid">
+        @foreach (var a in _agents)
+        {
+            <a class="agent-card @(a.IsEnabled ? "" : "is-paused")" href="/agentes/@a.Id">
+                <div class="agent-card-head">
+                    <span class="agent-avatar"><i class="bi bi-robot"></i></span>
+                    <div class="agent-card-title">
+                        <strong>@a.Name</strong>
+                        <small>@(a.IsEnabled ? (a.RequireApproval ? "Pide aprobacion" : "Autonomo") : "En pausa")</small>
+                    </div>
+                    @if (a.PendingApprovals > 0)
+                    {
+                        <span class="badge badge-warning" title="Propuestas pendientes de aprobar">@a.PendingApprovals</span>
+                    }
+                </div>
+                <p class="agent-card-role">@(string.IsNullOrWhiteSpace(a.Role) ? "Sin rol definido" : a.Role)</p>
+                <div class="agent-card-meta">
+                    <span><i class="bi bi-lightning"></i> @a.SkillCount skill@(a.SkillCount == 1 ? "" : "s")</span>
+                    <span class="@(a.HasTelegram ? "" : "text-muted")"><i class="bi bi-telegram"></i> @(a.HasTelegram ? "Telegram" : "Sin Telegram")</span>
+                    <span title="@a.WakeCron">
+                        <i class="bi bi-alarm"></i>
+                        @(a.WakeEnabled && a.NextWakeAt is { } n ? $"Proximo: {n.ToLocalTime():dd MMM HH:mm}" : "No se despierta")
+                    </span>
+                </div>
+            </a>
+        }
+    </div>
+}
+
+@if (_showCreate)
+{
+    <div class="modal-overlay" @onclick="() => _showCreate = false">
+        <div class="modal-content" @onclick:stopPropagation="true" style="max-width: 560px;">
+            <div class="modal-header">
+                <strong style="flex:1">Nuevo agente</strong>
+                <button class="modal-close-btn" @onclick="() => _showCreate = false" aria-label="Cerrar">&#x2715;</button>
+            </div>
+            <div class="modal-body">
+                @if (_error is not null)
+                {
+                    <div class="alert alert-error" style="margin-bottom:0.8rem;">@_error</div>
+                }
+                <div class="form-group">
+                    <label>Nombre</label>
+                    <input type="text" @bind="_name" placeholder="Community manager" />
+                </div>
+                <div class="form-group">
+                    <label>Quiero que actues como...</label>
+                    <textarea rows="3" @bind="_role" placeholder="Un community manager experto en moda sostenible"></textarea>
+                </div>
+                <p class="text-sm text-muted">Despues podras completar sus tareas y responsabilidades, asignarle skills y conectarle Telegram.</p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-sm" @onclick="() => _showCreate = false" disabled="@_saving">Cancelar</button>
+                <button class="btn btn-primary btn-sm" @onclick="Create" disabled="@_saving">@(_saving ? "Creando..." : "Crear")</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<AgentSummaryResponse> _agents = [];
+    private bool _loaded;
+    private bool _showCreate;
+    private bool _saving;
+    private string? _error;
+    private string _name = "";
+    private string _role = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _agents = await Api.GetAgentsAsync();
+        _loaded = true;
+    }
+
+    private void OpenCreate()
+    {
+        _name = "";
+        _role = "";
+        _error = null;
+        _showCreate = true;
+    }
+
+    private async Task Create()
+    {
+        _saving = true;
+        _error = null;
+        var (agent, error) = await Api.CreateAgentAsync(new SaveAgentRequest(
+            _name, _role, null, null, null, null, null, false, null, false, null, "Europe/Madrid"));
+        _saving = false;
+        if (agent is null) { _error = error ?? "No se pudo crear el agente."; return; }
+        Nav.NavigateTo($"/agentes/{agent.Id}");
+    }
+}

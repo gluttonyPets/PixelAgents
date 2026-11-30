@@ -13,6 +13,11 @@ namespace Server.Data
         public DbSet<MessagingConnection> MessagingConnections => Set<MessagingConnection>();
         public DbSet<ShopifyConnection> ShopifyConnections => Set<ShopifyConnection>();
         public DbSet<ProjectGroup> ProjectGroups => Set<ProjectGroup>();
+        public DbSet<Agent> Agents => Set<Agent>();
+        public DbSet<AgentSkill> AgentSkills => Set<AgentSkill>();
+        public DbSet<AgentSkillRun> AgentSkillRuns => Set<AgentSkillRun>();
+        public DbSet<AgentMessage> AgentMessages => Set<AgentMessage>();
+        public DbSet<TenantSetting> TenantSettings => Set<TenantSetting>();
         public DbSet<Project> Projects => Set<Project>();
         public DbSet<ProjectVariable> ProjectVariables => Set<ProjectVariable>();
         public DbSet<ProjectModule> ProjectModules => Set<ProjectModule>();
@@ -139,6 +144,8 @@ namespace Server.Data
                 e.Property(x => x.TriggerType).HasMaxLength(100);
                 e.Property(x => x.TriggerConfig).HasColumnType("text");
                 e.Property(x => x.LearningEnabled).HasDefaultValue(true);
+                e.Property(x => x.SkillDescription).HasColumnType("text");
+                e.Property(x => x.SkillDescriptionHash).HasMaxLength(64);
 
                 // La agrupacion es organizativa: borrar el proyecto deja sus pipelines
                 // sin agrupar, nunca los borra.
@@ -503,6 +510,62 @@ namespace Server.Data
                 e.Property(x => x.ProvidersQueried).HasMaxLength(300);
                 e.Property(x => x.Error).HasColumnType("text");
                 e.HasIndex(x => x.StartedAt);
+            });
+
+            // ── Agentes ──
+            modelBuilder.Entity<Agent>(e =>
+            {
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Name).IsRequired().HasMaxLength(200);
+                e.Property(x => x.Role).HasColumnType("text");
+                e.Property(x => x.Tasks).HasColumnType("text");
+                e.Property(x => x.Responsibilities).HasColumnType("text");
+                e.Property(x => x.ExtraInstructions).HasColumnType("text");
+                e.Property(x => x.ModelProvider).HasMaxLength(50);
+                e.Property(x => x.ModelName).HasMaxLength(200);
+                e.Property(x => x.WakeCron).HasMaxLength(100);
+                e.Property(x => x.TimeZone).IsRequired().HasMaxLength(100);
+                // Borrar la conexion de Telegram deja al agente sin canal, no lo borra.
+                e.HasOne(x => x.MessagingConnection)
+                    .WithMany()
+                    .HasForeignKey(x => x.MessagingConnectionId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            modelBuilder.Entity<AgentSkill>(e =>
+            {
+                e.HasKey(x => x.Id);
+                e.HasOne(x => x.Agent).WithMany(a => a.Skills)
+                    .HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Cascade);
+                e.HasOne(x => x.Project).WithMany()
+                    .HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+                e.HasIndex(x => new { x.AgentId, x.ProjectId }).IsUnique();
+            });
+
+            modelBuilder.Entity<AgentSkillRun>(e =>
+            {
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Prompt).HasColumnType("text");
+                e.Property(x => x.VariablesJson).HasColumnType("text");
+                e.Property(x => x.Reason).HasColumnType("text");
+                e.Property(x => x.Status).IsRequired().HasMaxLength(50);
+                e.Property(x => x.Error).HasColumnType("text");
+                e.HasIndex(x => new { x.AgentId, x.CreatedAt });
+            });
+
+            modelBuilder.Entity<AgentMessage>(e =>
+            {
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Role).IsRequired().HasMaxLength(20);
+                e.Property(x => x.Content).IsRequired().HasColumnType("text");
+                e.HasIndex(x => new { x.AgentId, x.CreatedAt });
+            });
+
+            modelBuilder.Entity<TenantSetting>(e =>
+            {
+                e.HasKey(x => x.Key);
+                e.Property(x => x.Key).HasMaxLength(200);
+                e.Property(x => x.Value).HasColumnType("text");
             });
 
             // ── ModuleFile ──

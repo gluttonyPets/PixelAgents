@@ -1,0 +1,99 @@
+@inject ApiClient Api
+
+<div class="apikeys-page-header">
+    <h3>Agentes</h3>
+</div>
+
+<p class="text-muted" style="margin-top:-0.4rem;margin-bottom:1rem;">
+    Modelos que usan los agentes. Si los dejas en automatico se usa el mas barato del que tengas API key
+    (gpt-4o-mini, luego Claude Haiku, luego Gemini Flash).
+</p>
+
+@if (_settings is null)
+{
+    <PageLoader Variant="table" Rows="2" Label="Cargando..." />
+}
+else
+{
+    @if (_error is not null)
+    {
+        <div class="alert alert-error" style="margin-bottom:0.8rem;">@_error</div>
+    }
+    @if (_saved)
+    {
+        <div class="alert alert-success" style="margin-bottom:0.8rem;">Guardado.</div>
+    }
+
+    <div class="form-group">
+        <label>Modelo para las descripciones de skills</label>
+        <select @bind="_description">
+            <option value="">Automatico (modelo barato)</option>
+            @foreach (var m in _models)
+            {
+                <option value="@($"{m.Provider}|{m.ModelName}")">@m.Provider / @m.DisplayName</option>
+            }
+        </select>
+        <span class="text-sm text-muted">
+            Escribe la descripcion exacta de cada pipeline que leen los agentes para decidir si usarlo.
+            En uso: <strong>@(_settings.EffectiveDescriptionModel ?? "ninguno (falta una API key)")</strong>
+        </span>
+    </div>
+
+    <div class="form-group">
+        <label>Modelo por defecto de los agentes</label>
+        <select @bind="_default">
+            <option value="">Automatico (modelo barato)</option>
+            @foreach (var m in _models)
+            {
+                <option value="@($"{m.Provider}|{m.ModelName}")">@m.Provider / @m.DisplayName</option>
+            }
+        </select>
+        <span class="text-sm text-muted">
+            El que razona cuando el agente no tiene uno propio.
+            En uso: <strong>@(_settings.EffectiveDefaultModel ?? "ninguno (falta una API key)")</strong>
+        </span>
+    </div>
+
+    <button class="btn btn-primary" @onclick="Save" disabled="@_saving">@(_saving ? "Guardando..." : "Guardar")</button>
+}
+
+@code {
+    private AgentSettingsResponse? _settings;
+    private List<AnalystModelOption> _models = [];
+    private string _description = "", _default = "";
+    private bool _saving, _saved;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _models = await Api.GetAnalystModelsAsync();
+        Apply(await Api.GetAgentSettingsAsync());
+    }
+
+    private void Apply(AgentSettingsResponse? s)
+    {
+        _settings = s ?? new AgentSettingsResponse(null, null, null, null, null, null);
+        _description = Join(_settings.DescriptionProvider, _settings.DescriptionModel);
+        _default = Join(_settings.DefaultProvider, _settings.DefaultModel);
+    }
+
+    private static string Join(string? p, string? m) => p is null || m is null ? "" : $"{p}|{m}";
+
+    private static (string?, string?) Split(string v)
+    {
+        var parts = v.Split('|', 2);
+        return parts.Length == 2 ? (parts[0], parts[1]) : (null, null);
+    }
+
+    private async Task Save()
+    {
+        _saving = true; _saved = false; _error = null;
+        var (dp, dm) = Split(_description);
+        var (ap, am) = Split(_default);
+        var (result, error) = await Api.SaveAgentSettingsAsync(new SaveAgentSettingsRequest(dp, dm, ap, am));
+        _saving = false;
+        if (result is null) { _error = error; return; }
+        Apply(result);
+        _saved = true;
+    }
+}

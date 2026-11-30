@@ -143,6 +143,12 @@ namespace Server.Services.Telegram
                     try
                     {
                         using var handlerScope = _services.CreateScope();
+                        // Bot de un agente: lo atiende el agente salvo que sea una interaccion de pipeline.
+                        var agentBot = await handlerScope.ServiceProvider
+                            .GetRequiredService<Server.Services.Agents.AgentBotDirectory>().FindByTokenAsync(botToken);
+                        if (await handlerScope.ServiceProvider
+                                .GetRequiredService<Server.Services.Agents.AgentTelegramRouter>().TryHandleAsync(update, agentBot))
+                            continue;
                         var handler = handlerScope.ServiceProvider.GetRequiredService<TelegramUpdateHandler>();
                         await handler.ProcessUpdateAsync(update);
                     }

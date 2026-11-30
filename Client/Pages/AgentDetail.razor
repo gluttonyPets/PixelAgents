@@ -1,0 +1,639 @@
+@page "/agentes/{AgentId:guid}"
+@inject ApiClient Api
+@inject NavigationManager Nav
+
+@if (_agent is null)
+{
+    @if (_notFound)
+    {
+        <div class="apikeys-empty">
+            <div class="apikeys-empty-title">Agente no encontrado</div>
+            <a href="/agentes">Volver a Agentes</a>
+        </div>
+    }
+    else
+    {
+        <PageLoader Variant="page" Label="Cargando agente..." />
+    }
+}
+else
+{
+    <div class="page-header">
+        <div class="page-title">
+            <a class="text-sm text-muted" href="/agentes"><i class="bi bi-arrow-left"></i> Agentes</a>
+            <h2 class="agent-title">
+                <span class="agent-avatar"><i class="bi bi-robot"></i></span> @_agent.Name
+                @if (!_agent.IsEnabled)
+                {
+                    <span class="badge badge-muted">En pausa</span>
+                }
+            </h2>
+            <p>
+                @(_agent.RequireApproval ? "Propone y espera tu aprobacion" : "Trabaja solo y te avisa")
+                &middot; @_agent.Skills.Count skill@(_agent.Skills.Count == 1 ? "" : "s")
+                @if (_agent.WakeEnabled && _agent.NextWakeAt is { } next)
+                {
+                    <span> &middot; proximo despertar @next.ToLocalTime().ToString("dd MMM HH:mm")</span>
+                }
+            </p>
+        </div>
+        <div class="page-actions">
+            <button class="btn btn-secondary" @onclick="Wake" disabled="@_busy" title="Despierta al agente ahora, como si tocara por horario">
+                <i class="bi bi-alarm"></i> @(_busy ? "Trabajando..." : "Despertar ahora")
+            </button>
+            <button class="btn btn-secondary" @onclick="TogglePause" disabled="@_saving">
+                <i class="bi @(_agent.IsEnabled ? "bi-pause-circle" : "bi-play-circle")"></i> @(_agent.IsEnabled ? "Pausar" : "Activar")
+            </button>
+            @if (_confirmDelete)
+            {
+                <button class="btn btn-danger" @onclick="Delete">Confirmar borrado</button>
+                <button class="btn btn-secondary" @onclick="() => _confirmDelete = false">No</button>
+            }
+            else
+            {
+                <button class="btn btn-secondary" @onclick="() => _confirmDelete = true"><i class="bi bi-trash3"></i></button>
+            }
+        </div>
+    </div>
+
+    @if (_error is not null)
+    {
+        <div class="alert alert-error" style="margin-bottom:0.8rem;">@_error</div>
+    }
+    @if (_notice is not null)
+    {
+        <div class="alert alert-success" style="margin-bottom:0.8rem;">@_notice</div>
+    }
+
+    <div class="agent-tabs">
+        @foreach (var (slug, label, icon) in Tabs)
+        {
+            <button class="tab-btn @(_tab == slug ? "active" : "")" @onclick="() => SelectTab(slug)">
+                <i class="bi @icon"></i> @label
+                @if (slug == "actividad" && PendingCount > 0)
+                {
+                    <span class="badge badge-warning">@PendingCount</span>
+                }
+            </button>
+        }
+    </div>
+
+    <div class="card agent-panel">
+        @switch (_tab)
+        {
+            case "indicaciones":
+                <div class="form-group">
+                    <label>Nombre</label>
+                    <input type="text" @bind="_f.Name" />
+                </div>
+                <div class="form-group">
+                    <label>Quiero que actues como...</label>
+                    <textarea rows="3" @bind="_f.Role" placeholder="Un community manager experto en moda sostenible"></textarea>
+                </div>
+                <div class="form-group">
+                    <label>Cuales son tus tareas</label>
+                    <textarea rows="5" @bind="_f.Tasks" placeholder="Cada manana revisa que se haya publicado el post del dia; si no, lanzalo..."></textarea>
+                    <span class="text-sm text-muted">Tambien puedes ajustarlas hablando con el agente por Telegram.</span>
+                </div>
+                <div class="form-group">
+                    <label>De que te responsabilizas</label>
+                    <textarea rows="3" @bind="_f.Responsibilities" placeholder="De que la cuenta publique a diario contenido de calidad"></textarea>
+                </div>
+                <div class="form-group">
+                    <label>Indicaciones adicionales</label>
+                    <textarea rows="3" @bind="_f.Extra" placeholder="Tono, limites, cosas que nunca debe hacer..."></textarea>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>Modelo que razona</label>
+                        <select @bind="_f.Model">
+                            <option value="">Por defecto (Configuracion &gt; Agentes)</option>
+                            @foreach (var m in _models)
+                            {
+                                <option value="@($"{m.Provider}|{m.ModelName}")">@m.Provider / @m.DisplayName</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>Autonomia</label>
+                        <select @bind="_f.Autonomy">
+                            <option value="auto">Autonomo: lanza las skills y te avisa</option>
+                            <option value="approval">Pide aprobacion por Telegram antes de lanzar</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="agent-panel-actions">
+                    <button class="btn btn-primary" @onclick="Save" disabled="@_saving">@(_saving ? "Guardando..." : "Guardar")</button>
+                </div>
+                break;
+
+            case "skills":
+                <p class="text-muted text-sm">
+                    Cada skill es un pipeline que el agente puede lanzar con un prompt. Decide el solo cuando usarla
+                    leyendo su descripcion, que se genera con un modelo barato (Configuracion &gt; Agentes).
+                    Tu decides cuales tiene y cuantas veces al dia puede usar cada una.
+                </p>
+
+                <div class="agent-skill-add">
+                    <select @bind="_addProjectId">
+                        <option value="">Elige un pipeline...</option>
+                        @foreach (var p in AvailableProjects)
+                        {
+                            <option value="@p.Id">@p.Name@(p.IsTestProject ? " (prueba)" : "")</option>
+                        }
+                    </select>
+                    <input type="number" min="0" placeholder="Max/dia (vacio = sin limite)" @bind="_addMax" />
+                    <button class="btn btn-primary btn-sm" @onclick="AddSkill" disabled="@(_saving || string.IsNullOrEmpty(_addProjectId))">
+                        <i class="bi bi-plus-lg"></i> Anadir skill
+                    </button>
+                </div>
+
+                @if (_agent.Skills.Count == 0)
+                {
+                    <div class="apikeys-empty"><div class="apikeys-empty-desc">Sin skills: el agente solo puede conversar.</div></div>
+                }
+                @foreach (var s in _agent.Skills)
+                {
+                    <div class="agent-skill">
+                        <div class="agent-skill-head">
+                            <a class="agent-skill-name" href="/projects/@s.ProjectId"><i class="bi bi-diagram-3"></i> @s.ProjectName</a>
+                            <span class="agent-skill-quota" title="Usos hoy / maximo diario">
+                                Hoy @s.UsedToday / @(s.MaxRunsPerDay?.ToString() ?? "∞")
+                            </span>
+                            <label class="agent-skill-max">
+                                Max/dia
+                                <input type="number" min="0" value="@s.MaxRunsPerDay" placeholder="∞"
+                                       @onchange="e => UpdateMax(s, e.Value?.ToString())" />
+                            </label>
+                            <button class="btn btn-sm btn-danger" title="Quitar skill" @onclick="() => RemoveSkill(s)"><i class="bi bi-x-lg"></i></button>
+                        </div>
+
+                        @if (_editingDescription == s.ProjectId)
+                        {
+                            <textarea rows="8" @bind="_descriptionDraft"></textarea>
+                            <div class="agent-skill-desc-actions">
+                                <button class="btn btn-sm btn-primary" @onclick="() => SaveDescription(s)">Guardar descripcion</button>
+                                <button class="btn btn-sm" @onclick="() => _editingDescription = null">Cancelar</button>
+                            </div>
+                        }
+                        else
+                        {
+                            <pre class="agent-skill-desc">@(s.Description ?? "Sin descripcion todavia. Se genera sola en segundo plano; si no aparece, pulsa Regenerar para ver el motivo.")</pre>
+                            <div class="agent-skill-desc-actions">
+                                @if (s.DescriptionStale && s.Description is not null)
+                                {
+                                    <span class="badge badge-warning">El pipeline ha cambiado: se regenerara en el proximo uso</span>
+                                }
+                                @if (s.DescriptionUpdatedAt is { } at)
+                                {
+                                    <span class="text-sm text-muted">Actualizada @at.ToLocalTime().ToString("dd MMM HH:mm")</span>
+                                }
+                                <button class="btn btn-sm" @onclick="() => Regenerate(s)" disabled="@(_regenerating == s.ProjectId)">
+                                    <i class="bi bi-stars"></i> @(_regenerating == s.ProjectId ? "Generando..." : "Regenerar")
+                                </button>
+                                <button class="btn btn-sm" @onclick="() => EditDescription(s)"><i class="bi bi-pencil"></i> Editar</button>
+                            </div>
+                        }
+                    </div>
+                }
+                break;
+
+            case "horario":
+                <label class="agent-toggle">
+                    <input type="checkbox" @bind="_f.WakeEnabled" /> El agente se despierta solo a trabajar
+                </label>
+                <div class="form-group">
+                    <label>Frecuencia</label>
+                    <select @bind="_f.Preset">
+                        <option value="hours">Cada X horas</option>
+                        <option value="daily">Diaria (a una hora fija)</option>
+                        <option value="twice">2 veces al dia</option>
+                        <option value="weekly">Semanal</option>
+                        <option value="">Personalizado (cron)</option>
+                    </select>
+                </div>
+                @switch (_f.Preset)
+                {
+                    case "hours":
+                        <div class="form-group">
+                            <label>Cada cuantas horas</label>
+                            <select @bind="_f.EveryHours">
+                                @foreach (var h in new[] { 1, 2, 3, 4, 6, 8, 12 })
+                                {
+                                    <option value="@h">@h</option>
+                                }
+                            </select>
+                        </div>
+                        break;
+                    case "daily":
+                    case "twice":
+                    case "weekly":
+                        <div class="form-row">
+                            @if (_f.Preset == "weekly")
+                            {
+                                <div class="form-group">
+                                    <label>Dia</label>
+                                    <select @bind="_f.DayOfWeek">
+                                        <option value="1">Lunes</option><option value="2">Martes</option>
+                                        <option value="3">Miercoles</option><option value="4">Jueves</option>
+                                        <option value="5">Viernes</option><option value="6">Sabado</option>
+                                        <option value="0">Domingo</option>
+                                    </select>
+                                </div>
+                            }
+                            <div class="form-group"><label>Hora</label><input type="number" min="0" max="23" @bind="_f.Hour1" /></div>
+                            <div class="form-group"><label>Minuto</label><input type="number" min="0" max="59" @bind="_f.Minute" /></div>
+                            @if (_f.Preset == "twice")
+                            {
+                                <div class="form-group"><label>2a hora</label><input type="number" min="0" max="23" @bind="_f.Hour2" /></div>
+                            }
+                        </div>
+                        break;
+                    default:
+                        <div class="form-group">
+                            <label>Expresion cron</label>
+                            <input type="text" @bind="_f.Cron" placeholder="0 9 * * 1-5 (laborables a las 9:00)" />
+                        </div>
+                        break;
+                }
+                <div class="form-group">
+                    <label>Zona horaria</label>
+                    <select @bind="_f.TimeZone">
+                        @foreach (var tz in TimeZones)
+                        {
+                            <option value="@tz">@tz</option>
+                        }
+                    </select>
+                    <span class="text-sm text-muted">Tambien marca cuando empieza el dia para el cupo diario de cada skill.</span>
+                </div>
+                <p class="text-sm text-muted">Cron resultante: <code>@BuildCron()</code></p>
+                <div class="agent-panel-actions">
+                    <button class="btn btn-primary" @onclick="Save" disabled="@_saving">@(_saving ? "Guardando..." : "Guardar")</button>
+                </div>
+                break;
+
+            case "telegram":
+                <p class="text-muted text-sm">
+                    Cada agente tiene su propio bot de Telegram: crealo con @@BotFather, guardalo en
+                    <a href="/configuracion/mensajeria">Configuracion &gt; Mensajeria</a> con el chat donde vas a hablar
+                    con el y eligelo aqui. Solo ese chat puede darle ordenes. Por ahi te contara lo que hace, te pedira
+                    aprobaciones y podras ajustarle las tareas.
+                </p>
+                <div class="form-group">
+                    <label>Bot del agente</label>
+                    <select @bind="_f.ConnectionId">
+                        <option value="">Sin Telegram</option>
+                        @foreach (var c in _connections)
+                        {
+                            <option value="@c.Id">@c.Name (chat @c.ChatId)</option>
+                        }
+                    </select>
+                </div>
+                <div class="agent-panel-actions">
+                    <button class="btn btn-primary" @onclick="Save" disabled="@_saving">@(_saving ? "Guardando..." : "Guardar")</button>
+                </div>
+                break;
+
+            default:
+                @if (_activity is null)
+                {
+                    <PageLoader Variant="table" Rows="4" Label="Cargando actividad..." />
+                }
+                else
+                {
+                    var pending = _activity.Runs.Where(r => r.Status == "PendingApproval").ToList();
+                    @if (pending.Count > 0)
+                    {
+                        <h4 class="agent-section-title">Pendientes de aprobar</h4>
+                        @foreach (var r in pending)
+                        {
+                            <div class="agent-pending">
+                                <div>
+                                    <strong>@r.ProjectName</strong>
+                                    <p class="text-sm">@r.Prompt</p>
+                                    @if (!string.IsNullOrWhiteSpace(r.Reason)) { <p class="text-sm text-muted">Motivo: @r.Reason</p> }
+                                </div>
+                                <div class="agent-pending-actions">
+                                    <button class="btn btn-sm btn-primary" @onclick="() => Resolve(r, true)">Aprobar</button>
+                                    <button class="btn btn-sm" @onclick="() => Resolve(r, false)">Rechazar</button>
+                                </div>
+                            </div>
+                        }
+                    }
+
+                    <h4 class="agent-section-title">Conversacion
+                        <button class="btn btn-sm" style="margin-left:auto" @onclick="LoadActivity"><i class="bi bi-arrow-clockwise"></i></button>
+                    </h4>
+                    <div class="agent-chat">
+                        @if (_activity.Messages.Count == 0)
+                        {
+                            <p class="text-muted text-sm">Sin mensajes todavia. Escribele aqui o por Telegram, o pulsa "Despertar ahora".</p>
+                        }
+                        @foreach (var m in _activity.Messages)
+                        {
+                            <div class="agent-msg agent-msg-@m.Role">
+                                <span class="agent-msg-meta">@RoleLabel(m.Role) &middot; @m.CreatedAt.ToLocalTime().ToString("dd MMM HH:mm")</span>
+                                <div class="agent-msg-body">@m.Content</div>
+                            </div>
+                        }
+                    </div>
+                    <div class="agent-chat-input">
+                        <textarea rows="2" @bind="_chat" @bind:event="oninput" placeholder="Escribe al agente (igual que por Telegram)..."></textarea>
+                        <button class="btn btn-primary" @onclick="SendChat" disabled="@(_busy || string.IsNullOrWhiteSpace(_chat))">
+                            @(_busy ? "Pensando..." : "Enviar")
+                        </button>
+                    </div>
+
+                    <h4 class="agent-section-title">Usos de skills</h4>
+                    @if (_activity.Runs.Count == 0)
+                    {
+                        <p class="text-muted text-sm">Todavia no ha usado ninguna skill.</p>
+                    }
+                    else
+                    {
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead><tr><th>Cuando</th><th>Skill</th><th>Estado</th><th>Prompt</th></tr></thead>
+                                <tbody>
+                                    @foreach (var r in _activity.Runs)
+                                    {
+                                        <tr>
+                                            <td>@r.CreatedAt.ToLocalTime().ToString("dd MMM HH:mm")</td>
+                                            <td><a href="/projects/@r.ProjectId">@r.ProjectName</a></td>
+                                            <td><span class="badge @StatusBadge(r.Status)" title="@r.Error">@StatusLabel(r.Status)</span></td>
+                                            <td class="agent-run-prompt" title="@r.Prompt">@r.Prompt</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                }
+                break;
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public Guid AgentId { get; set; }
+
+    private static readonly (string Slug, string Label, string Icon)[] Tabs =
+    [
+        ("actividad", "Actividad", "bi-chat-left-text"),
+        ("indicaciones", "Indicaciones", "bi-card-text"),
+        ("skills", "Skills", "bi-lightning"),
+        ("horario", "Despertar", "bi-alarm"),
+        ("telegram", "Telegram", "bi-telegram"),
+    ];
+
+    private static readonly string[] TimeZones =
+        ["Europe/Madrid", "Europe/London", "UTC", "America/Mexico_City", "America/Bogota", "America/Argentina/Buenos_Aires", "America/New_York"];
+
+    private AgentDetailResponse? _agent;
+    private AgentActivityResponse? _activity;
+    private List<ProjectResponse> _projects = [];
+    private List<MessagingConnectionResponse> _connections = [];
+    private List<AnalystModelOption> _models = [];
+    private bool _notFound, _saving, _busy, _confirmDelete;
+    private string? _error, _notice;
+    private string _tab = "actividad";
+    private string _chat = "";
+    private string _addProjectId = "";
+    private int? _addMax;
+    private Guid? _editingDescription, _regenerating;
+    private string? _descriptionDraft;
+    private Form _f = new();
+
+    private int PendingCount => _activity?.Runs.Count(r => r.Status == "PendingApproval") ?? 0;
+
+    private IEnumerable<ProjectResponse> AvailableProjects =>
+        _projects.Where(p => _agent!.Skills.All(s => s.ProjectId != p.Id)).OrderBy(p => p.Name);
+
+    /// <summary>Estado editable del formulario (todas las pestanas comparten un Guardar).</summary>
+    private sealed class Form
+    {
+        public string Name = "", Role = "", Tasks = "", Responsibilities = "", Extra = "";
+        public string Model = "", Autonomy = "auto", ConnectionId = "", TimeZone = "Europe/Madrid";
+        public bool WakeEnabled;
+        public string Preset = "daily", Cron = "", DayOfWeek = "1";
+        public int EveryHours = 4, Hour1 = 9, Hour2 = 18, Minute;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var agentTask = Api.GetAgentAsync(AgentId);
+        var projectsTask = Api.GetProjectsAsync();
+        var connsTask = Api.GetMessagingConnectionsAsync();
+        var modelsTask = Api.GetAnalystModelsAsync();
+        _agent = await agentTask;
+        _notFound = _agent is null;
+        _projects = await projectsTask;
+        _connections = await connsTask;
+        _models = await modelsTask;
+        if (_agent is not null)
+        {
+            FillForm(_agent);
+            await LoadActivity();
+        }
+    }
+
+    private void FillForm(AgentDetailResponse a)
+    {
+        _f = new Form
+        {
+            Name = a.Name, Role = a.Role ?? "", Tasks = a.Tasks ?? "", Responsibilities = a.Responsibilities ?? "",
+            Extra = a.ExtraInstructions ?? "",
+            Model = a.ModelProvider is null || a.ModelName is null ? "" : $"{a.ModelProvider}|{a.ModelName}",
+            Autonomy = a.RequireApproval ? "approval" : "auto",
+            ConnectionId = a.MessagingConnectionId?.ToString() ?? "",
+            TimeZone = a.TimeZone, WakeEnabled = a.WakeEnabled, Cron = a.WakeCron ?? "",
+        };
+        DetectPreset(a.WakeCron);
+    }
+
+    private void SelectTab(string slug)
+    {
+        _tab = slug;
+        _notice = null;
+        _error = null;
+    }
+
+    // ── Cron ──
+
+    private string BuildCron() => _f.Preset switch
+    {
+        "hours" => $"0 */{_f.EveryHours} * * *",
+        "daily" => $"{_f.Minute} {_f.Hour1} * * *",
+        "twice" => $"{_f.Minute} {_f.Hour1},{_f.Hour2} * * *",
+        "weekly" => $"{_f.Minute} {_f.Hour1} * * {_f.DayOfWeek}",
+        _ => _f.Cron.Trim(),
+    };
+
+    private void DetectPreset(string? cron)
+    {
+        if (string.IsNullOrWhiteSpace(cron)) { _f.Preset = "daily"; return; }
+        var p = cron.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        _f.Preset = "";
+        if (p.Length != 5 || p[2] != "*" || p[3] != "*") return;
+        if (p[0] == "0" && p[1].StartsWith("*/") && int.TryParse(p[1][2..], out var every) && p[4] == "*")
+        { _f.Preset = "hours"; _f.EveryHours = every; return; }
+        if (!int.TryParse(p[0], out var minute)) return;
+        var hours = p[1].Split(',');
+        if (!hours.All(h => int.TryParse(h, out _))) return;
+        _f.Minute = minute;
+        _f.Hour1 = int.Parse(hours[0]);
+        if (hours.Length == 2 && p[4] == "*") { _f.Preset = "twice"; _f.Hour2 = int.Parse(hours[1]); }
+        else if (hours.Length == 1 && p[4] == "*") _f.Preset = "daily";
+        else if (hours.Length == 1 && int.TryParse(p[4], out _)) { _f.Preset = "weekly"; _f.DayOfWeek = p[4]; }
+    }
+
+    // ── Guardar ──
+
+    private SaveAgentRequest BuildRequest(bool? enabled = null)
+    {
+        var model = _f.Model.Split('|', 2);
+        var cron = BuildCron();
+        return new SaveAgentRequest(
+            _f.Name, _f.Role, _f.Tasks, _f.Responsibilities, _f.Extra,
+            model.Length == 2 ? model[0] : null, model.Length == 2 ? model[1] : null,
+            _f.Autonomy == "approval",
+            Guid.TryParse(_f.ConnectionId, out var c) ? c : null,
+            _f.WakeEnabled, string.IsNullOrWhiteSpace(cron) ? null : cron, _f.TimeZone,
+            enabled ?? _agent!.IsEnabled);
+    }
+
+    private async Task Save() => await SaveWith(BuildRequest(), "Guardado.");
+
+    private async Task TogglePause() => await SaveWith(BuildRequest(!_agent!.IsEnabled),
+        _agent.IsEnabled ? "Agente en pausa: no se despierta ni atiende Telegram." : "Agente activo.");
+
+    private async Task SaveWith(SaveAgentRequest req, string notice)
+    {
+        _saving = true; _error = null; _notice = null;
+        var (agent, error) = await Api.UpdateAgentAsync(AgentId, req);
+        _saving = false;
+        if (agent is null) { _error = error ?? "No se pudo guardar."; return; }
+        _agent = agent;
+        FillForm(agent);
+        _notice = notice;
+    }
+
+    private async Task Delete()
+    {
+        if (await Api.DeleteAgentAsync(AgentId)) Nav.NavigateTo("/agentes");
+        else _error = "No se pudo borrar el agente.";
+    }
+
+    // ── Skills ──
+
+    private async Task AddSkill()
+    {
+        if (!Guid.TryParse(_addProjectId, out var pid)) return;
+        _saving = true; _error = null;
+        var (agent, error) = await Api.AddAgentSkillAsync(AgentId, new AddAgentSkillRequest(pid, _addMax));
+        _saving = false;
+        if (agent is null) { _error = error; return; }
+        _agent = agent;
+        _addProjectId = "";
+        _addMax = null;
+        _notice = "Skill anadida. Su descripcion se esta generando.";
+    }
+
+    private async Task UpdateMax(AgentSkillResponse s, string? raw)
+    {
+        int? max = int.TryParse(raw, out var v) ? v : null;
+        var (agent, error) = await Api.UpdateAgentSkillAsync(AgentId, s.Id, new UpdateAgentSkillRequest(max));
+        if (agent is null) { _error = error; return; }
+        _agent = agent;
+    }
+
+    private async Task RemoveSkill(AgentSkillResponse s)
+    {
+        var (agent, error) = await Api.RemoveAgentSkillAsync(AgentId, s.Id);
+        if (agent is null) { _error = error; return; }
+        _agent = agent;
+    }
+
+    private async Task Regenerate(AgentSkillResponse s)
+    {
+        _regenerating = s.ProjectId; _error = null;
+        var (_, error) = await Api.GenerateSkillDescriptionAsync(s.ProjectId);
+        _regenerating = null;
+        if (error is not null) { _error = error; return; }
+        _agent = await Api.GetAgentAsync(AgentId) ?? _agent;
+    }
+
+    private void EditDescription(AgentSkillResponse s)
+    {
+        _editingDescription = s.ProjectId;
+        _descriptionDraft = s.Description;
+    }
+
+    private async Task SaveDescription(AgentSkillResponse s)
+    {
+        var (_, error) = await Api.UpdateSkillDescriptionAsync(s.ProjectId, _descriptionDraft);
+        if (error is not null) { _error = error; return; }
+        _editingDescription = null;
+        _agent = await Api.GetAgentAsync(AgentId) ?? _agent;
+    }
+
+    // ── Actividad ──
+
+    private async Task LoadActivity() => _activity = await Api.GetAgentActivityAsync(AgentId);
+
+    private async Task SendChat()
+    {
+        var text = _chat.Trim();
+        if (text.Length == 0) return;
+        _busy = true; _error = null;
+        _chat = "";
+        var (_, error) = await Api.ChatWithAgentAsync(AgentId, text);
+        _busy = false;
+        if (error is not null) _error = error;
+        await Refresh();
+    }
+
+    private async Task Wake()
+    {
+        _busy = true; _error = null; _notice = null;
+        var (_, error) = await Api.WakeAgentAsync(AgentId);
+        _busy = false;
+        if (error is not null) _error = error;
+        _tab = "actividad";
+        await Refresh();
+    }
+
+    private async Task Resolve(AgentRunResponse r, bool approved)
+    {
+        var (reply, error) = await Api.ResolveAgentRunAsync(AgentId, r.Id, approved);
+        if (error is not null) _error = error; else _notice = reply;
+        await Refresh();
+    }
+
+    private async Task Refresh()
+    {
+        _agent = await Api.GetAgentAsync(AgentId) ?? _agent;
+        await LoadActivity();
+    }
+
+    private static string RoleLabel(string role) => role switch { "user" => "Tu", "agent" => "Agente", _ => "Sistema" };
+
+    private static string StatusLabel(string s) => s switch
+    {
+        "PendingApproval" => "Pendiente",
+        "Rejected" => "Rechazada",
+        "Running" => "En curso",
+        "Completed" => "Completada",
+        "Failed" => "Fallida",
+        "Blocked" => "Bloqueada",
+        _ => s,
+    };
+
+    private static string StatusBadge(string s) => s switch
+    {
+        "Completed" => "badge-success",
+        "Failed" or "Blocked" => "badge-danger",
+        "PendingApproval" or "Running" => "badge-warning",
+        _ => "badge-muted",
+    };
+}

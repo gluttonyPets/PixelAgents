@@ -410,4 +410,33 @@ public record UpdateProjectModuleRequest(string? StepName, string? Configuration
         Guid Id, Guid ProjectId, int OrderIndex, string Content, string Status,
         DateTime CreatedAt, DateTime UpdatedAt, DateTime? UsedAt, Guid? ExecutionId,
         Dictionary<string, string>? Variables = null, string? Topic = null);
+
+    // ── Agentes (docs/AGENTES.md) ──
+    public record AgentSummaryResponse(Guid Id, string Name, string? Role, bool IsEnabled, bool WakeEnabled,
+        string? WakeCron, string TimeZone, DateTime? NextWakeAt, DateTime? LastWakeAt, int SkillCount,
+        bool HasTelegram, bool RequireApproval, int PendingApprovals, DateTime UpdatedAt);
+    public record AgentSkillResponse(Guid Id, Guid ProjectId, string ProjectName, int? MaxRunsPerDay, int UsedToday,
+        string? Description, DateTime? DescriptionUpdatedAt, bool DescriptionStale);
+    public record AgentDetailResponse(Guid Id, string Name, string? Role, string? Tasks, string? Responsibilities,
+        string? ExtraInstructions, string? ModelProvider, string? ModelName, bool RequireApproval,
+        Guid? MessagingConnectionId, bool WakeEnabled, string? WakeCron, string TimeZone,
+        DateTime? NextWakeAt, DateTime? LastWakeAt, bool IsEnabled, List<AgentSkillResponse> Skills);
+    public record SaveAgentRequest(string Name, string? Role, string? Tasks, string? Responsibilities,
+        string? ExtraInstructions, string? ModelProvider, string? ModelName, bool RequireApproval,
+        Guid? MessagingConnectionId, bool WakeEnabled, string? WakeCron, string? TimeZone, bool IsEnabled = true);
+    public record AddAgentSkillRequest(Guid ProjectId, int? MaxRunsPerDay);
+    public record UpdateAgentSkillRequest(int? MaxRunsPerDay);
+    public record AgentMessageResponse(Guid Id, string Role, string Content, DateTime CreatedAt);
+    public record AgentRunResponse(Guid Id, Guid ProjectId, string ProjectName, string Status, string? Prompt,
+        string? Reason, string? Error, Guid? ExecutionId, DateTime CreatedAt, DateTime? FinishedAt);
+    public record AgentActivityResponse(List<AgentMessageResponse> Messages, List<AgentRunResponse> Runs);
+    public record AgentChatRequest(string Message);
+    public record AgentChatResponse(string Reply);
+    public record AgentApprovalRequest(bool Approved);
+    public record SkillDescriptionResponse(Guid ProjectId, string? Description, DateTime? UpdatedAt, bool Stale);
+    public record UpdateSkillDescriptionRequest(string? Description);
+    public record AgentSettingsResponse(string? DescriptionProvider, string? DescriptionModel,
+        string? DefaultProvider, string? DefaultModel, string? EffectiveDescriptionModel, string? EffectiveDefaultModel);
+    public record SaveAgentSettingsRequest(string? DescriptionProvider, string? DescriptionModel,
+        string? DefaultProvider, string? DefaultModel);
 }

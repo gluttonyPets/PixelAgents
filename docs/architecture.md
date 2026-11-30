@@ -35,6 +35,7 @@ ASP.NET Core Minimal API (:5000)
   |-- SchedulerBackgroundService (hosted service, cron via Cronos)
   |-- StaleInteractionResumeService (hosted service, 1 vez al dia reanuda ejecuciones huerfanas en WaitingForInput)
   |-- TriggerBackgroundService  (hosted service, pipelines de tipo Trigger)
+  |-- AgentSchedulerBackgroundService (hosted service, despierta a los agentes; ver AGENTES.md)
   v
 PostgreSQL :5432 (Docker interno) / :5433 (host)
 ```
@@ -75,7 +76,9 @@ interaccion pertenece.
 `Projects`, `ProjectVariables` (variables del pipeline, ver mas abajo), `ProjectModules`,
 `ModuleConnections`, `ProjectExecutions`, `StepExecutions`,
 `ExecutionFiles`, `ExecutionLogs`, `ProjectSchedules`, `ProjectTriggerStates` y
-`TriggerSeenItems` (estado de los pipelines de tipo Trigger), `OrchestratorOutputs`, `Rules`,
+`TriggerSeenItems` (estado de los pipelines de tipo Trigger), `Agents`, `AgentSkills`,
+`AgentSkillRuns`, `AgentMessages` y `TenantSettings` (agentes, ver `AGENTES.md`),
+`OrchestratorOutputs`, `Rules`,
 `PromptVersions` (historial de versiones del prompt de cada modulo) y las tres tablas del
 servicio de deteccion de cambios del catalogo de modelos: `ModelCatalogSnapshots` (la
 ultima foto conocida de cada modelo), `ModelCatalogChanges` (historico append-only de lo

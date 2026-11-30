@@ -919,6 +919,101 @@ public class ApiClient
         await SendAsync(HttpMethod.Delete, $"/api/social-connections/{id}");
     }
 
+    // ── Agentes ──
+
+    public async Task<List<AgentSummaryResponse>> GetAgentsAsync()
+    {
+        var resp = await SendAsync(HttpMethod.Get, "/api/agents");
+        if (!resp.IsSuccessStatusCode) return [];
+        return await resp.Content.ReadFromJsonAsync<List<AgentSummaryResponse>>() ?? [];
+    }
+
+    public async Task<AgentDetailResponse?> GetAgentAsync(Guid id)
+    {
+        var resp = await SendAsync(HttpMethod.Get, $"/api/agents/{id}");
+        if (!resp.IsSuccessStatusCode) return null;
+        return await resp.Content.ReadFromJsonAsync<AgentDetailResponse>();
+    }
+
+    public Task<(AgentDetailResponse? Agent, string? Error)> CreateAgentAsync(SaveAgentRequest req) =>
+        AgentCallAsync(HttpMethod.Post, "/api/agents", req);
+
+    public Task<(AgentDetailResponse? Agent, string? Error)> UpdateAgentAsync(Guid id, SaveAgentRequest req) =>
+        AgentCallAsync(HttpMethod.Put, $"/api/agents/{id}", req);
+
+    public async Task<bool> DeleteAgentAsync(Guid id)
+    {
+        var resp = await SendAsync(HttpMethod.Delete, $"/api/agents/{id}");
+        return resp.IsSuccessStatusCode;
+    }
+
+    public Task<(AgentDetailResponse? Agent, string? Error)> AddAgentSkillAsync(Guid agentId, AddAgentSkillRequest req) =>
+        AgentCallAsync(HttpMethod.Post, $"/api/agents/{agentId}/skills", req);
+
+    public Task<(AgentDetailResponse? Agent, string? Error)> UpdateAgentSkillAsync(Guid agentId, Guid skillId, UpdateAgentSkillRequest req) =>
+        AgentCallAsync(HttpMethod.Put, $"/api/agents/{agentId}/skills/{skillId}", req);
+
+    public Task<(AgentDetailResponse? Agent, string? Error)> RemoveAgentSkillAsync(Guid agentId, Guid skillId) =>
+        AgentCallAsync(HttpMethod.Delete, $"/api/agents/{agentId}/skills/{skillId}", null);
+
+    private async Task<(AgentDetailResponse? Agent, string? Error)> AgentCallAsync(HttpMethod method, string url, object? body)
+    {
+        var resp = await SendAsync(method, url, body);
+        if (!resp.IsSuccessStatusCode) return (null, await ReadErrorAsync(resp));
+        return (await resp.Content.ReadFromJsonAsync<AgentDetailResponse>(), null);
+    }
+
+    public async Task<AgentActivityResponse?> GetAgentActivityAsync(Guid id)
+    {
+        var resp = await SendAsync(HttpMethod.Get, $"/api/agents/{id}/activity");
+        if (!resp.IsSuccessStatusCode) return null;
+        return await resp.Content.ReadFromJsonAsync<AgentActivityResponse>();
+    }
+
+    public Task<(string? Reply, string? Error)> ChatWithAgentAsync(Guid id, string message) =>
+        AgentReplyAsync($"/api/agents/{id}/chat", new AgentChatRequest(message));
+
+    public Task<(string? Reply, string? Error)> WakeAgentAsync(Guid id) =>
+        AgentReplyAsync($"/api/agents/{id}/wake", null);
+
+    public Task<(string? Reply, string? Error)> ResolveAgentRunAsync(Guid agentId, Guid runId, bool approved) =>
+        AgentReplyAsync($"/api/agents/{agentId}/runs/{runId}/approval", new AgentApprovalRequest(approved));
+
+    private async Task<(string? Reply, string? Error)> AgentReplyAsync(string url, object? body)
+    {
+        var resp = await SendAsync(HttpMethod.Post, url, body);
+        if (!resp.IsSuccessStatusCode) return (null, await ReadErrorAsync(resp));
+        return ((await resp.Content.ReadFromJsonAsync<AgentChatResponse>())?.Reply, null);
+    }
+
+    public async Task<(SkillDescriptionResponse? Result, string? Error)> GenerateSkillDescriptionAsync(Guid projectId)
+    {
+        var resp = await SendAsync(HttpMethod.Post, $"/api/projects/{projectId}/skill-description/generate");
+        if (!resp.IsSuccessStatusCode) return (null, await ReadErrorAsync(resp));
+        return (await resp.Content.ReadFromJsonAsync<SkillDescriptionResponse>(), null);
+    }
+
+    public async Task<(SkillDescriptionResponse? Result, string? Error)> UpdateSkillDescriptionAsync(Guid projectId, string? description)
+    {
+        var resp = await SendAsync(HttpMethod.Put, $"/api/projects/{projectId}/skill-description", new UpdateSkillDescriptionRequest(description));
+        if (!resp.IsSuccessStatusCode) return (null, await ReadErrorAsync(resp));
+        return (await resp.Content.ReadFromJsonAsync<SkillDescriptionResponse>(), null);
+    }
+
+    public async Task<AgentSettingsResponse?> GetAgentSettingsAsync()
+    {
+        var resp = await SendAsync(HttpMethod.Get, "/api/settings/agents");
+        if (!resp.IsSuccessStatusCode) return null;
+        return await resp.Content.ReadFromJsonAsync<AgentSettingsResponse>();
+    }
+
+    public async Task<(AgentSettingsResponse? Result, string? Error)> SaveAgentSettingsAsync(SaveAgentSettingsRequest req)
+    {
+        var resp = await SendAsync(HttpMethod.Put, "/api/settings/agents", req);
+        if (!resp.IsSuccessStatusCode) return (null, await ReadErrorAsync(resp));
+        return (await resp.Content.ReadFromJsonAsync<AgentSettingsResponse>(), null);
+    }
+
     // ── Messaging Connections (Mensajeria) ──
 
     public async Task<List<MessagingConnectionResponse>> GetMessagingConnectionsAsync()

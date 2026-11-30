@@ -318,6 +318,30 @@ namespace Server.Services.Telegram
         /// Registers a webhook URL with Telegram Bot API.
         /// Call this once when saving Telegram config.
         /// </summary>
+        /// <summary>
+        /// Registra el webhook si hay URL publica HTTPS; si no, lo elimina para que funcione
+        /// el polling. La URL lleva ?bot= (huella del token) para enrutar los bots de agentes.
+        /// </summary>
+        public async Task EnsureWebhookAsync(string botToken, string? baseUrl)
+        {
+            if (string.IsNullOrWhiteSpace(botToken)) return;
+            try
+            {
+                // Telegram solo acepta webhooks HTTPS: con http el setWebhook fallaba y se funciona
+                // por polling, que necesita que no haya ningun webhook registrado.
+                if (string.IsNullOrWhiteSpace(baseUrl)
+                    || !baseUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                    await DeleteWebhookAsync(botToken);
+                else
+                    await SetWebhookAsync(botToken,
+                        $"{baseUrl.TrimEnd('/')}/api/webhooks/telegram?bot={Server.Services.Agents.AgentBotDirectory.TokenId(botToken)}");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Warning: Could not set Telegram webhook: {ex.Message}");
+            }
+        }
+
         public async Task SetWebhookAsync(string botToken, string webhookUrl)
         {
             var url = $"{ApiBase}/bot{botToken}/setWebhook";

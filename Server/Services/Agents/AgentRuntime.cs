@@ -1,0 +1,464 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Server.Data;
+using Server.Models;
+using Server.Services.Ai;
+using Server.Services.Telegram;
+
+namespace Server.Services.Agents
+{
+    /// <summary>
+    /// Ejecuta los turnos de un agente: al despertarse o al recibir un mensaje monta el
+    /// prompt (indicaciones, skills con su cupo, conversacion reciente), pide la decision
+    /// al modelo y la aplica: responde por Telegram y lanza (o propone) las skills.
+    /// Singleton: cada operacion abre su propio scope y DbContext.
+    /// </summary>
+    public class AgentRuntime
+    {
+        private const int HistoryMessages = 20;
+        private const int RecentRuns = 10;
+        private const int TelegramMaxChars = 3900;
+
+        /// <summary>Prefijo del callback_data de los botones de aprobacion de los agentes.</summary>
+        public const string CallbackApprove = "ag:ok:";
+        public const string CallbackReject = "ag:no:";
+
+        private readonly IServiceScopeFactory _scopes;
+        private readonly ExecutionCancellationService _cancellation;
+        private readonly IConfiguration _config;
+        private readonly ILogger<AgentRuntime> _log;
+
+        // Un turno a la vez por agente: un despertar y un mensaje simultaneos no deben
+        // decidir sobre el mismo cupo a la vez.
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SemaphoreSlim> _locks = new();
+
+        public AgentRuntime(IServiceScopeFactory scopes, ExecutionCancellationService cancellation,
+            IConfiguration config, ILogger<AgentRuntime> log)
+        {
+            _scopes = scopes;
+            _cancellation = cancellation;
+            _config = config;
+            _log = log;
+        }
+
+        // ─────────────────────────── entradas ───────────────────────────
+
+        /// <summary>Mensaje del responsable (Telegram o el chat de la web). Devuelve la respuesta.</summary>
+        public Task<string> HandleUserMessageAsync(string tenantDbName, Guid agentId, string text, CancellationToken ct = default) =>
+            RunTurnAsync(tenantDbName, agentId, AgentBrain.TriggerMessage, text, ct);
+
+        /// <summary>Despertar programado (o manual desde la web). Devuelve la respuesta.</summary>
+        public Task<string> WakeAsync(string tenantDbName, Guid agentId, CancellationToken ct = default) =>
+            RunTurnAsync(tenantDbName, agentId, AgentBrain.TriggerWake, null, ct);
+
+        /// <summary>Respuesta a una propuesta pendiente (boton de Telegram o la web).</summary>
+        public async Task<string> ResolveApprovalAsync(string tenantDbName, Guid runId, bool approved, CancellationToken ct = default)
+        {
+            using var scope = _scopes.CreateScope();
+            var factory = scope.ServiceProvider.GetRequiredService<ITenantDbContextFactory>();
+            await using var db = factory.Create(tenantDbName);
+
+            var run = await db.AgentSkillRuns.FirstOrDefaultAsync(r => r.Id == runId, ct);
+            if (run is null) return "Esa propuesta ya no existe.";
+            if (run.Status != AgentRunStatus.PendingApproval)
+                return "Esa propuesta ya estaba resuelta.";
+
+            var agent = await db.Agents.Include(a => a.MessagingConnection).FirstOrDefaultAsync(a => a.Id == run.AgentId, ct);
+            var projectName = await db.Projects.Where(p => p.Id == run.ProjectId).Select(p => p.Name).FirstOrDefaultAsync(ct) ?? "skill";
+
+            if (!approved)
+            {
+                run.Status = AgentRunStatus.Rejected;
+                run.FinishedAt = DateTime.UtcNow;
+                AddMessage(db, run.AgentId, "system", $"Propuesta rechazada: {projectName}.");
+                await db.SaveChangesAsync(ct);
+                return $"Rechazado: {projectName}.";
+            }
+
+            // El cupo se reservo al proponer; aun asi el pipeline puede haberse borrado.
+            var stillAssigned = await db.AgentSkills.AnyAsync(s => s.AgentId == run.AgentId && s.ProjectId == run.ProjectId
+                && s.Project.DeletedAt == null, ct);
+            if (!stillAssigned || agent is null)
+            {
+                run.Status = AgentRunStatus.Blocked;
+                run.Error = "La skill ya no esta asignada al agente.";
+                run.FinishedAt = DateTime.UtcNow;
+                await db.SaveChangesAsync(ct);
+                return "No se puede lanzar: la skill ya no esta asignada al agente.";
+            }
+
+            run.Status = AgentRunStatus.Running;
+            await db.SaveChangesAsync(ct);
+            StartRunsInBackground(tenantDbName, agent.Id, [run.Id]);
+            return $"Aprobado: lanzando {projectName}.";
+        }
+
+        // ─────────────────────────── turno ───────────────────────────
+
+        private async Task<string> RunTurnAsync(string tenantDbName, Guid agentId, string trigger, string? userText, CancellationToken ct)
+        {
+            var gate = _locks.GetOrAdd(agentId, _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(ct);
+            try
+            {
+                using var scope = _scopes.CreateScope();
+                var sp = scope.ServiceProvider;
+                await using var db = sp.GetRequiredService<ITenantDbContextFactory>().Create(tenantDbName);
+                var registry = sp.GetRequiredService<IAiProviderRegistry>();
+                var descriptions = sp.GetRequiredService<SkillDescriptionService>();
+                var telegram = sp.GetRequiredService<TelegramService>();
+
+                var agent = await db.Agents.Include(a => a.MessagingConnection).FirstOrDefaultAsync(a => a.Id == agentId, ct);
+                if (agent is null) return "Agente no encontrado.";
+
+                await SyncRunningRunsAsync(db, agentId, ct);
+
+                var now = DateTime.UtcNow;
+                var skills = await LoadSkillViewsAsync(db, descriptions, tenantDbName, agent, now, ct);
+
+                var history = await db.AgentMessages.Where(m => m.AgentId == agentId)
+                    .OrderByDescending(m => m.CreatedAt).Take(HistoryMessages).ToListAsync(ct);
+                history.Reverse();
+                var recentRuns = await RecentRunLinesAsync(db, agentId, ct);
+
+                if (trigger == AgentBrain.TriggerMessage)
+                    AddMessage(db, agentId, "user", userText ?? "");
+                else
+                    agent.LastWakeAt = now;
+
+                var model = await AgentAi.ResolveModelAsync(db, agent.ModelProvider, agent.ModelName,
+                    AgentSettingKeys.DefaultAgentProvider, AgentSettingKeys.DefaultAgentModel, ct);
+                if (model is null)
+                {
+                    const string noModel = "No tengo modelo configurado: elige uno en el agente o en Configuracion > Agentes (o anade una API key de OpenAI, Anthropic o Google).";
+                    AddMessage(db, agentId, "agent", noModel);
+                    await db.SaveChangesAsync(ct);
+                    await SendAsync(telegram, agent, noModel);
+                    return noModel;
+                }
+
+                var system = AgentBrain.BuildSystemPrompt(agent, skills, AgentBrain.ToLocal(now, agent.TimeZone));
+                var input = AgentBrain.BuildInput(history, trigger, userText, recentRuns);
+                var (text, error) = await AgentAi.CompleteAsync(db, registry, model.Value.Provider, model.Value.Model,
+                    system, input, 2000, ct);
+
+                if (text is null)
+                {
+                    var failMsg = $"No he podido pensar ahora mismo: {error}";
+                    AddMessage(db, agentId, "system", failMsg);
+                    await db.SaveChangesAsync(ct);
+                    await SendAsync(telegram, agent, failMsg);
+                    return failMsg;
+                }
+
+                var decision = AgentBrain.ParseDecision(text);
+                var lines = new List<string>();
+                if (!string.IsNullOrWhiteSpace(decision.Reply)) lines.Add(decision.Reply);
+
+                // Solo el responsable puede cambiar las tareas, nunca un despertar.
+                if (decision.TasksUpdate is not null && trigger == AgentBrain.TriggerMessage)
+                {
+                    agent.Tasks = decision.TasksUpdate;
+                    agent.UpdatedAt = now;
+                    lines.Add("(He actualizado mis tareas.)");
+                }
+
+                var byId = skills.ToDictionary(s => s.ProjectId);
+                var toStart = new List<Guid>();
+                var proposals = new List<(AgentSkillRun Run, string Name)>();
+                foreach (var action in decision.Actions)
+                {
+                    var rejection = AgentBrain.Validate(action, byId);
+                    var name = byId.TryGetValue(action.ProjectId, out var sv) ? sv.Name : action.ProjectId.ToString();
+                    var run = new AgentSkillRun
+                    {
+                        Id = Guid.NewGuid(),
+                        AgentId = agentId,
+                        ProjectId = action.ProjectId,
+                        Prompt = action.Prompt,
+                        VariablesJson = action.Variables.Count > 0 ? JsonSerializer.Serialize(action.Variables) : null,
+                        Reason = action.Reason,
+                        CreatedAt = now,
+                    };
+
+                    if (rejection is not null)
+                    {
+                        // Una skill no asignada no se registra: no es un pipeline del agente.
+                        if (sv is null) { lines.Add($"(No puedo usar {name}: {rejection}.)"); continue; }
+                        run.Status = AgentRunStatus.Blocked;
+                        run.Error = rejection;
+                        run.FinishedAt = now;
+                        db.AgentSkillRuns.Add(run);
+                        lines.Add($"(No puedo usar {name}: {rejection}.)");
+                        continue;
+                    }
+
+                    byId[action.ProjectId] = sv! with { UsedToday = sv.UsedToday + 1 };
+                    if (agent.RequireApproval)
+                    {
+                        run.Status = AgentRunStatus.PendingApproval;
+                        proposals.Add((run, name));
+                    }
+                    else
+                    {
+                        run.Status = AgentRunStatus.Running;
+                        toStart.Add(run.Id);
+                        lines.Add($"Lanzo {name}: {Short(action.Prompt, 200)}");
+                    }
+                    db.AgentSkillRuns.Add(run);
+                }
+
+                if (agent.RequireApproval && proposals.Count > 0 && agent.MessagingConnection is null)
+                    lines.Add("(Tengo propuestas pendientes de aprobar en la pagina del agente.)");
+
+                var reply = lines.Count > 0 ? string.Join("\n\n", lines) : "Nada que hacer por ahora.";
+                AddMessage(db, agentId, "agent", reply);
+                agent.UpdatedAt = now;
+                await db.SaveChangesAsync(ct);
+
+                await SendAsync(telegram, agent, reply);
+                foreach (var (run, name) in proposals)
+                {
+                    var text2 = $"Propongo usar \"{name}\".\n\nPrompt: {Short(run.Prompt ?? "", 1500)}"
+                        + (string.IsNullOrWhiteSpace(run.Reason) ? "" : $"\n\nMotivo: {run.Reason}");
+                    await SendWithButtonsAsync(telegram, agent, text2,
+                    [
+                        ("Aprobar", CallbackApprove + run.Id.ToString("N")),
+                        ("Rechazar", CallbackReject + run.Id.ToString("N")),
+                    ]);
+                }
+
+                StartRunsInBackground(tenantDbName, agentId, toStart);
+                return reply;
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+
+        /// <summary>Skills del agente con su descripcion y lo usado hoy. Genera al vuelo las
+        /// descripciones que falten y en segundo plano las desactualizadas.</summary>
+        private static async Task<List<SkillView>> LoadSkillViewsAsync(UserDbContext db, SkillDescriptionService descriptions,
+            string tenantDbName, Agent agent, DateTime now, CancellationToken ct)
+        {
+            var assigned = await db.AgentSkills
+                .Where(s => s.AgentId == agent.Id && s.Project.DeletedAt == null)
+                .Select(s => new { s.ProjectId, s.MaxRunsPerDay })
+                .ToListAsync(ct);
+            var ids = assigned.Select(a => a.ProjectId).ToList();
+
+            var stale = new List<Guid>();
+            foreach (var id in ids)
+            {
+                var hasDescription = await db.Projects.AnyAsync(p => p.Id == id && p.SkillDescription != null, ct);
+                if (!hasDescription)
+                    await descriptions.GenerateAsync(db, id, force: false, ct);
+                else if (await SkillDescriptionService.IsStaleAsync(db, id, ct))
+                    stale.Add(id);
+            }
+            descriptions.GenerateInBackground(tenantDbName, stale);
+
+            var projects = await db.Projects.Where(p => ids.Contains(p.Id))
+                .Select(p => new { p.Id, p.Name, p.SkillDescription }).ToListAsync(ct);
+            var variables = await db.ProjectVariables.Where(v => ids.Contains(v.ProjectId))
+                .OrderBy(v => v.SortOrder).Select(v => new { v.ProjectId, v.Key }).ToListAsync(ct);
+
+            var dayStart = AgentBrain.LocalDayStartUtc(now, agent.TimeZone);
+            var used = await db.AgentSkillRuns
+                .Where(r => r.AgentId == agent.Id && r.CreatedAt >= dayStart && AgentRunStatus.CountsTowardsQuota.Contains(r.Status))
+                .GroupBy(r => r.ProjectId)
+                .Select(g => new { ProjectId = g.Key, Count = g.Count() })
+                .ToListAsync(ct);
+
+            return assigned
+                .Select(a =>
+                {
+                    var p = projects.First(x => x.Id == a.ProjectId);
+                    return new SkillView(a.ProjectId, p.Name, p.SkillDescription,
+                        variables.Where(v => v.ProjectId == a.ProjectId).Select(v => v.Key).ToList(),
+                        a.MaxRunsPerDay, used.FirstOrDefault(u => u.ProjectId == a.ProjectId)?.Count ?? 0);
+                })
+                .OrderBy(s => s.Name)
+                .ToList();
+        }
+
+        private static async Task<List<string>> RecentRunLinesAsync(UserDbContext db, Guid agentId, CancellationToken ct)
+        {
+            var runs = await db.AgentSkillRuns.Where(r => r.AgentId == agentId)
+                .OrderByDescending(r => r.CreatedAt).Take(RecentRuns)
+                .Join(db.Projects, r => r.ProjectId, p => p.Id, (r, p) => new { r.CreatedAt, r.Status, r.Prompt, p.Name, r.Error })
+                .ToListAsync(ct);
+            return runs.Select(r => $"{r.CreatedAt:yyyy-MM-dd HH:mm} UTC - {r.Name} - {r.Status}"
+                + (string.IsNullOrWhiteSpace(r.Prompt) ? "" : $" - prompt: {Short(r.Prompt!, 120)}")
+                + (string.IsNullOrWhiteSpace(r.Error) ? "" : $" - error: {Short(r.Error!, 120)}")).ToList();
+        }
+
+        /// <summary>Actualiza los usos que quedaron en pausa (interaccion humana) con el
+        /// estado real de su ejecucion.</summary>
+        public static async Task SyncRunningRunsAsync(UserDbContext db, Guid agentId, CancellationToken ct = default)
+        {
+            var running = await db.AgentSkillRuns
+                .Where(r => r.AgentId == agentId && r.Status == AgentRunStatus.Running && r.ExecutionId != null)
+                .ToListAsync(ct);
+            if (running.Count == 0) return;
+            var execIds = running.Select(r => r.ExecutionId!.Value).ToList();
+            var execs = await db.ProjectExecutions.Where(e => execIds.Contains(e.Id))
+                .Select(e => new { e.Id, e.Status, e.CompletedAt }).ToListAsync(ct);
+            foreach (var run in running)
+            {
+                var e = execs.FirstOrDefault(x => x.Id == run.ExecutionId);
+                var mapped = e is null ? AgentRunStatus.Failed : MapExecutionStatus(e.Status);
+                if (mapped == AgentRunStatus.Running) continue;
+                run.Status = mapped;
+                run.FinishedAt = e?.CompletedAt ?? DateTime.UtcNow;
+            }
+            await db.SaveChangesAsync(ct);
+        }
+
+        public static string MapExecutionStatus(string executionStatus) => executionStatus switch
+        {
+            "Completed" => AgentRunStatus.Completed,
+            "Failed" or "Cancelled" => AgentRunStatus.Failed,
+            _ => AgentRunStatus.Running, // en curso o en pausa esperando a una persona
+        };
+
+        // ─────────────────────────── ejecucion de skills ───────────────────────────
+
+        /// <summary>Lanza los usos en segundo plano, uno detras de otro: el registro de
+        /// cancelacion es por pipeline y dos ejecuciones simultaneas del mismo se pisarian.</summary>
+        private void StartRunsInBackground(string tenantDbName, Guid agentId, IReadOnlyList<Guid> runIds)
+        {
+            if (runIds.Count == 0) return;
+            _ = Task.Run(async () =>
+            {
+                foreach (var runId in runIds)
+                {
+                    try { await ExecuteRunAsync(tenantDbName, runId); }
+                    catch (Exception ex) { _log.LogError(ex, "[Agent] Fallo ejecutando el uso {RunId} del agente {AgentId}", runId, agentId); }
+                }
+            });
+        }
+
+        private async Task ExecuteRunAsync(string tenantDbName, Guid runId)
+        {
+            using var scope = _scopes.CreateScope();
+            var sp = scope.ServiceProvider;
+            await using var db = sp.GetRequiredService<ITenantDbContextFactory>().Create(tenantDbName);
+            var executor = sp.GetRequiredService<IPipelineExecutor>();
+            var telegram = sp.GetRequiredService<TelegramService>();
+
+            var run = await db.AgentSkillRuns.FirstAsync(r => r.Id == runId);
+            var agent = await db.Agents.Include(a => a.MessagingConnection).FirstAsync(a => a.Id == run.AgentId);
+            var project = await db.Projects.FirstOrDefaultAsync(p => p.Id == run.ProjectId && p.DeletedAt == null);
+            if (project is null)
+            {
+                run.Status = AgentRunStatus.Failed;
+                run.Error = "El pipeline no existe o esta en la papelera.";
+                run.FinishedAt = DateTime.UtcNow;
+                await db.SaveChangesAsync();
+                return;
+            }
+
+            var variables = string.IsNullOrWhiteSpace(run.VariablesJson)
+                ? null
+                : JsonSerializer.Deserialize<Dictionary<string, string>>(run.VariablesJson!);
+
+            var ct = _cancellation.Register(project.Id);
+            string message;
+            try
+            {
+                var execution = await executor.ExecuteAsync(project.Id, run.Prompt, db, tenantDbName, ct, true, variables);
+                run.ExecutionId = execution.Id;
+                run.Status = MapExecutionStatus(execution.Status);
+                if (run.Status != AgentRunStatus.Running) run.FinishedAt = DateTime.UtcNow;
+
+                message = run.Status switch
+                {
+                    AgentRunStatus.Completed => $"Terminado: {project.Name}.",
+                    AgentRunStatus.Failed => $"Ha fallado: {project.Name} ({execution.Status}).",
+                    _ => $"{project.Name} esta en pausa esperando una respuesta humana.",
+                };
+                if (!string.IsNullOrWhiteSpace(execution.ExecutionSummary))
+                    message += $"\n\n{Short(execution.ExecutionSummary!, 2500)}";
+            }
+            catch (OperationCanceledException)
+            {
+                run.Status = AgentRunStatus.Failed;
+                run.Error = "Cancelado.";
+                run.FinishedAt = DateTime.UtcNow;
+                message = $"Cancelado: {project.Name}.";
+            }
+            catch (Exception ex)
+            {
+                run.Status = AgentRunStatus.Failed;
+                run.Error = ex.Message;
+                run.FinishedAt = DateTime.UtcNow;
+                message = $"Ha fallado: {project.Name}. {Short(ex.Message, 500)}";
+            }
+            finally
+            {
+                _cancellation.Remove(project.Id);
+            }
+
+            var link = ProjectLink(project.Id);
+            if (link is not null) message += $"\n\n{link}";
+
+            AddMessage(db, agent.Id, "system", message);
+            await db.SaveChangesAsync();
+            await SendAsync(telegram, agent, message);
+        }
+
+        private string? ProjectLink(Guid projectId)
+        {
+            var baseUrl = _config["BaseUrl"];
+            return string.IsNullOrWhiteSpace(baseUrl) ? null : $"{baseUrl.TrimEnd('/')}/projects/{projectId}";
+        }
+
+        // ─────────────────────────── helpers ───────────────────────────
+
+        private static void AddMessage(UserDbContext db, Guid agentId, string role, string content) =>
+            db.AgentMessages.Add(new AgentMessage
+            {
+                Id = Guid.NewGuid(),
+                AgentId = agentId,
+                Role = role,
+                Content = content,
+                CreatedAt = DateTime.UtcNow,
+            });
+
+        public static TelegramConfig? TelegramConfigFor(Agent agent) =>
+            agent.MessagingConnection is { } c && !string.IsNullOrWhiteSpace(c.BotToken) && !string.IsNullOrWhiteSpace(c.ChatId)
+                ? new TelegramConfig { BotToken = c.BotToken, ChatId = c.ChatId }
+                : null;
+
+        private async Task SendAsync(TelegramService telegram, Agent agent, string text)
+        {
+            var cfg = TelegramConfigFor(agent);
+            if (cfg is null) return;
+            try { await telegram.SendTextMessageAsync(cfg, Short(text, TelegramMaxChars)); }
+            catch (Exception ex) { _log.LogWarning(ex, "[Agent] No se pudo enviar a Telegram ({Agent})", agent.Name); }
+        }
+
+        private async Task SendWithButtonsAsync(TelegramService telegram, Agent agent, string text, List<(string, string)> buttons)
+        {
+            var cfg = TelegramConfigFor(agent);
+            if (cfg is null) return;
+            try { await telegram.SendTextMessageWithOptionsAsync(cfg, Short(text, TelegramMaxChars), buttons); }
+            catch (Exception ex) { _log.LogWarning(ex, "[Agent] No se pudo enviar la propuesta a Telegram ({Agent})", agent.Name); }
+        }
+
+        public static string Short(string text, int max) => text.Length <= max ? text : text[..max] + "...";
+
+        /// <summary>Lee un callback de aprobacion ("ag:ok:{id}" / "ag:no:{id}").</summary>
+        public static bool TryParseCallback(string? data, out Guid runId, out bool approved)
+        {
+            runId = Guid.Empty;
+            approved = false;
+            if (string.IsNullOrWhiteSpace(data)) return false;
+            if (data.StartsWith(CallbackApprove, StringComparison.Ordinal)) approved = true;
+            else if (!data.StartsWith(CallbackReject, StringComparison.Ordinal)) return false;
+            return Guid.TryParse(data[CallbackApprove.Length..], out runId);
+        }
+    }
+}

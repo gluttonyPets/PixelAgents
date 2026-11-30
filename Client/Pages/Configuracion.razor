@@ -4,7 +4,7 @@
 
 @*
     Configuracion: reune en una sola pagina lo que antes eran cinco (API Keys,
-    Redes sociales, Mensajeria, Shopify y Reglas). Cada seccion sigue siendo su
+    Redes sociales, Mensajeria, Shopify, Reglas y Agentes). Cada seccion sigue siendo su
     propio componente, en Components/Settings, y solo se monta la activa: asi
     cada una carga sus datos al abrirla y no se hacen cinco peticiones de golpe.
 
@@ -49,6 +49,9 @@
             case "reglas":
                 <Rules />
                 break;
+            case "agentes":
+                <AgentSettings />
+                break;
             default:
                 <ApiKeys />
                 break;
@@ -68,6 +71,7 @@
         new("mensajeria", "Mensajeria", "bi-chat-dots", "Bot de Telegram para aprobaciones", "#22d3ee"),
         new("shopify", "Shopify", "bi-shop", "Tiendas conectadas", "#34d399"),
         new("reglas", "Reglas", "bi-list-check", "Normas obligatorias en ejecuciones", "#f59e0b"),
+        new("agentes", "Agentes", "bi-robot", "Modelos de los agentes y sus skills", "#a78bfa"),
     ];
 
     /// <summary>Seccion activa. Una ruta desconocida cae en la primera pestana.</summary>

@@ -473,6 +473,71 @@ namespace Server.Services
                     ""Error"" text
                 )", log);
             RunSafe(ctx, @"CREATE INDEX IF NOT EXISTS ""IX_ModelScanRuns_StartedAt"" ON ""ModelScanRuns"" (""StartedAt"")", log);
+
+            // ── Agentes (docs/AGENTES.md) ──
+            RunSafe(ctx, @"ALTER TABLE ""Projects"" ADD COLUMN IF NOT EXISTS ""SkillDescription"" text", log);
+            RunSafe(ctx, @"ALTER TABLE ""Projects"" ADD COLUMN IF NOT EXISTS ""SkillDescriptionHash"" varchar(64)", log);
+            RunSafe(ctx, @"ALTER TABLE ""Projects"" ADD COLUMN IF NOT EXISTS ""SkillDescriptionUpdatedAt"" timestamp with time zone", log);
+            RunSafe(ctx, @"
+                CREATE TABLE IF NOT EXISTS ""Agents"" (
+                    ""Id"" uuid NOT NULL PRIMARY KEY,
+                    ""Name"" varchar(200) NOT NULL,
+                    ""Role"" text,
+                    ""Tasks"" text,
+                    ""Responsibilities"" text,
+                    ""ExtraInstructions"" text,
+                    ""ModelProvider"" varchar(50),
+                    ""ModelName"" varchar(200),
+                    ""RequireApproval"" boolean NOT NULL DEFAULT false,
+                    ""MessagingConnectionId"" uuid REFERENCES ""MessagingConnections""(""Id"") ON DELETE SET NULL,
+                    ""WakeEnabled"" boolean NOT NULL DEFAULT false,
+                    ""WakeCron"" varchar(100),
+                    ""TimeZone"" varchar(100) NOT NULL DEFAULT 'Europe/Madrid',
+                    ""NextWakeAt"" timestamp with time zone,
+                    ""LastWakeAt"" timestamp with time zone,
+                    ""IsEnabled"" boolean NOT NULL DEFAULT true,
+                    ""CreatedAt"" timestamp with time zone NOT NULL,
+                    ""UpdatedAt"" timestamp with time zone NOT NULL
+                )", log);
+            RunSafe(ctx, @"
+                CREATE TABLE IF NOT EXISTS ""AgentSkills"" (
+                    ""Id"" uuid NOT NULL PRIMARY KEY,
+                    ""AgentId"" uuid NOT NULL REFERENCES ""Agents""(""Id"") ON DELETE CASCADE,
+                    ""ProjectId"" uuid NOT NULL REFERENCES ""Projects""(""Id"") ON DELETE CASCADE,
+                    ""MaxRunsPerDay"" integer,
+                    ""CreatedAt"" timestamp with time zone NOT NULL
+                )", log);
+            RunSafe(ctx, @"CREATE UNIQUE INDEX IF NOT EXISTS ""IX_AgentSkills_AgentId_ProjectId"" ON ""AgentSkills"" (""AgentId"", ""ProjectId"")", log);
+            RunSafe(ctx, @"
+                CREATE TABLE IF NOT EXISTS ""AgentSkillRuns"" (
+                    ""Id"" uuid NOT NULL PRIMARY KEY,
+                    ""AgentId"" uuid NOT NULL,
+                    ""ProjectId"" uuid NOT NULL,
+                    ""Prompt"" text,
+                    ""VariablesJson"" text,
+                    ""Reason"" text,
+                    ""Status"" varchar(50) NOT NULL,
+                    ""ExecutionId"" uuid,
+                    ""Error"" text,
+                    ""CreatedAt"" timestamp with time zone NOT NULL,
+                    ""FinishedAt"" timestamp with time zone
+                )", log);
+            RunSafe(ctx, @"CREATE INDEX IF NOT EXISTS ""IX_AgentSkillRuns_AgentId_CreatedAt"" ON ""AgentSkillRuns"" (""AgentId"", ""CreatedAt"")", log);
+            RunSafe(ctx, @"
+                CREATE TABLE IF NOT EXISTS ""AgentMessages"" (
+                    ""Id"" uuid NOT NULL PRIMARY KEY,
+                    ""AgentId"" uuid NOT NULL,
+                    ""Role"" varchar(20) NOT NULL,
+                    ""Content"" text NOT NULL,
+                    ""CreatedAt"" timestamp with time zone NOT NULL
+                )", log);
+            RunSafe(ctx, @"CREATE INDEX IF NOT EXISTS ""IX_AgentMessages_AgentId_CreatedAt"" ON ""AgentMessages"" (""AgentId"", ""CreatedAt"")", log);
+            RunSafe(ctx, @"
+                CREATE TABLE IF NOT EXISTS ""TenantSettings"" (
+                    ""Key"" varchar(200) NOT NULL PRIMARY KEY,
+                    ""Value"" text,
+                    ""UpdatedAt"" timestamp with time zone NOT NULL
+                )", log);
         }
 
         private static void RunSafe(UserDbContext ctx, string sql, ILogger? log = null)

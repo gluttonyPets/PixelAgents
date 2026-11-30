@@ -60,6 +60,15 @@ namespace Server.Models
         public MessagingConnection? TelegramConnection { get; set; }
         public ShopifyConnection? ShopifyConnection { get; set; }
 
+        // ── Descripcion como skill de agente ──
+        /// <summary>Descripcion exacta de lo que hace el pipeline, generada por un modelo
+        /// barato. Es lo que leen los agentes para decidir si usarlo.</summary>
+        public string? SkillDescription { get; set; }
+        /// <summary>Huella del grafo con la que se genero la descripcion; si cambia, la
+        /// descripcion esta desactualizada.</summary>
+        public string? SkillDescriptionHash { get; set; }
+        public DateTime? SkillDescriptionUpdatedAt { get; set; }
+
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
 

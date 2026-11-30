@@ -51,6 +51,8 @@ Entidades funcionales principales:
 - `ExecutionFile`: archivo producido o asociado a un paso.
 - `ExecutionLog`: logs persistidos y emitidos por SignalR.
 - `ProjectSchedule`: ejecuciones programadas con Cronos.
+- `Agent`, `AgentSkill`, `AgentSkillRun` y `AgentMessage`: agentes que usan pipelines
+  como skills, se despiertan por cron y hablan por Telegram (ver `docs/AGENTES.md`).
 - `Rule`: reglas obligatorias inyectadas en ejecuciones.
 - `TelegramCorrelation` y `WhatsAppCorrelation`: correlacion de respuestas
   externas para reanudar interacciones pausadas.
@@ -72,7 +74,7 @@ Server/ ASP.NET Core Minimal API
   |-- GraphPipelineExecutor
   |-- AI providers and module handlers
   |-- SignalR ExecutionHub
-  |-- hosted services: Telegram polling, Scheduler and Triggers
+  |-- hosted services: Telegram polling, Scheduler, Triggers and Agents
   v
 PostgreSQL
 
@@ -120,6 +122,10 @@ Rutas actuales:
   cuantos pipelines se usa y lo guarda todo de una vez.
 - `/biblioteca`: archivos subidos a modulos, en cuadricula (con miniatura de
   las imagenes) o en lista, con resumen, buscador y filtro por tipo.
+- `/agentes` y `/agentes/{AgentId:guid}`: agentes. Cada uno tiene indicaciones (rol,
+  tareas, responsabilidades) y skills, que son pipelines con un maximo de usos al dia y
+  una descripcion generada por un modelo barato. Tambien tiene un bot de Telegram propio
+  y un cron para despertarse a trabajar. Ver `docs/AGENTES.md`.
 - `/projects`: listado de proyectos y pipelines. Cada proyecto es una agrupacion
   plegable (titulo, descripcion y sus pipelines dentro) a la que se pueden anadir
   pipelines nuevos o ya existentes; los que no pertenecen a ninguno se listan al
@@ -133,8 +139,9 @@ Rutas actuales:
   definitivamente; no caducan solos.
 - `/configuracion/{seccion?}`: ajustes del tenant en una sola pagina, con una
   navegacion lateral por seccion: `apikeys` (claves de proveedor), `redes-sociales`,
-  `mensajeria`, `shopify` y `reglas` (reglas obligatorias, con sub-pestanas
-  "Mis reglas" y "Constantes"). Cada seccion es un componente de
+  `mensajeria`, `shopify`, `reglas` (reglas obligatorias, con sub-pestanas
+  "Mis reglas" y "Constantes") y `agentes` (modelo de las descripciones de skills y
+  modelo por defecto de los agentes). Cada seccion es un componente de
   `Client/Components/Settings/` y solo se monta la activa.
 
 Componentes clave:
@@ -175,8 +182,11 @@ Servicios registrados relevantes:
 - `IPipelineExecutor -> GraphPipelineExecutor`.
 - `ExecutionCancellationService`.
 - `IExecutionLogger -> SignalRExecutionLogger`.
-- hosted services `TelegramPollingService`, `SchedulerBackgroundService` y
-  `TriggerBackgroundService`.
+- hosted services `TelegramPollingService`, `SchedulerBackgroundService`,
+  `TriggerBackgroundService` y `AgentSchedulerBackgroundService`.
+- agentes: `AgentRuntime`, `SkillDescriptionService`, `AgentBotDirectory` y
+  `AgentTelegramRouter` (`Server/Services/Agents/`); sus endpoints estan en
+  `Server/Endpoints/AgentEndpoints.cs`.
 
 ### Base De Datos
 
