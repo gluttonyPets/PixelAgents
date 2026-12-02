@@ -875,7 +875,7 @@ public class GraphPipelineExecutor : IPipelineExecutor
             Project = project,
             TenantDbName = tenantDbName,
             WorkspacePath = workspacePath,
-            PublicBaseUrl = (_configuration["BaseUrl"] ?? _configuration["AllowedOrigin"] ?? "").TrimEnd('/'),
+            PublicBaseUrl = PublicMediaUrl.BaseUrl(_configuration),
             PreviousSummaryContext = previousSummaryContext,
             MandatoryRules = ModuleRules.MandatoryRulesFor(graph, node.AiModule.Id),
             SuppressedRuleKeys = ModuleRules.SuppressedFor(graph, node.AiModule.Id),
@@ -1465,6 +1465,14 @@ public class GraphPipelineExecutor : IPipelineExecutor
                 "2. Edita .env y configura: PUBLIC_IP=tu-ip-aqui\n" +
                 "3. Reinicia: docker compose down && docker compose up -d\n\n" +
                 "Ver documentación completa: docs/BUFFER_SETUP.md",
+                node.ModuleId, stepName);
+        }
+        else if (PublicMediaUrl.UsesNonStandardPort(serverBaseUrl))
+        {
+            await _logger.LogAsync(ctx.Project.Id, ctx.Execution.Id, "warning",
+                $"La URL publica de ficheros ({serverBaseUrl}) usa un puerto distinto de 80/443. " +
+                "Buffer rechaza esas URLs (\"could not be read from its URL\"). " +
+                "Configura PublicMediaBaseUrl en el puerto 80 o 443: ver docs/BUFFER_SETUP.md.",
                 node.ModuleId, stepName);
         }
     }

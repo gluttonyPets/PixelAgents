@@ -82,7 +82,7 @@ RUN set -u; \
     rm -rf /gitmeta; \
     cat /app/build-info.json
 
-# Expose port 80 (nginx handles everything)
-EXPOSE 80
+# 80: panel y API. 8081: solo ficheros publicos para Buffer (ver nginx.conf)
+EXPOSE 80 8081
 
 ENTRYPOINT ["/entrypoint.sh"]

@@ -4,7 +4,7 @@
 
 PixelAgents ahora utiliza un **pool de 10 URLs permanentes** para las imágenes de Buffer:
 
-- **URLs fijas**: `http://TU_IP:8080/api/public/buffer-image/0` hasta `/9`
+- **URLs fijas**: `http://TU_IP/api/public/buffer-image/0` hasta `/9` (puerto 80, ver abajo)
 - **Sistema circular FIFO**: Las 10 imágenes más recientes siempre están disponibles
 - **Sin autenticación**: Buffer puede acceder libremente a estas URLs
 - **Persistencia**: Las imágenes permanecen disponibles incluso después de reiniciar el servidor
@@ -13,7 +13,7 @@ PixelAgents ahora utiliza un **pool de 10 URLs permanentes** para las imágenes 
 
 1. Cuando un pipeline genera una imagen para publicar en Buffer
 2. La imagen se copia al siguiente slot disponible (0-9, rotan circularmente)
-3. Buffer recibe la URL permanente (ej: `http://51.75.26.236:8080/api/public/buffer-image/3`)
+3. Buffer recibe la URL permanente (ej: `http://51.75.26.236/api/public/buffer-image/3`)
 4. Buffer puede descargar la imagen cuando la necesite (inmediatamente o más tarde)
 5. La imagen permanece disponible hasta que sea reemplazada por una nueva (después de 10 publicaciones)
 
@@ -27,6 +27,52 @@ curl -X GET "http://TU_IP:8080/api/buffer-pool/status" \
 ```
 
 O desde el navegador (autenticado): `http://TU_IP:8080/api/buffer-pool/status`
+
+## Puerto de los ficheros: solo 80 o 443
+
+Desde noviembre de 2026 **Buffer solo descarga de los puertos 80 y 443**. Cualquier
+otro (p. ej. 8080) lo rechaza al validar la URL, sin llegar a descargar, con
+`Invalid post: Image/Video could not be read from its URL` en menos de un segundo.
+Que la URL sea `http` o una IP no importa; el puerto sí.
+
+Por eso las URLs de ficheros salen de `PublicMediaBaseUrl` (puerto 80) y no de
+`BaseUrl` (el panel, que sigue en `APP_PORT`, 8080 por defecto). Si
+`PublicMediaBaseUrl` no está, se usa `BaseUrl` como antes, y el log de Publicar
+avisa si el puerto no es 80/443.
+
+El contenedor expone los ficheros en un puerto aparte (`8081` dentro del
+contenedor) donde nginx **solo** deja pasar `GET`/`HEAD` a `/api/public/files/`,
+`/api/public/buffer-image/` y `/api/public/directory/`. El panel, el login, la API,
+SignalR y Swagger devuelven 404 por ese puerto.
+
+### Si el puerto 80 del host está libre
+
+En `.env`: `MEDIA_BIND=0.0.0.0:80`. Abre el 80 en el firewall y reinicia
+(`docker compose up -d`).
+
+### Si el puerto 80 ya lo usa otro proyecto (caso habitual)
+
+Deja `MEDIA_BIND` por defecto (`127.0.0.1:8081`, solo accesible desde la propia
+máquina) y añade al servidor web que ya escucha en el 80 un reenvío **solo** de
+esas rutas. Con nginx, dentro del `server` que atiende la IP pública:
+
+```nginx
+location ~ ^/api/public/(files|buffer-image|directory)/ {
+    limit_except GET { deny all; }
+    proxy_pass http://127.0.0.1:8081;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_read_timeout 120;
+}
+```
+
+Después `sudo nginx -t && sudo systemctl reload nginx`. El otro proyecto no se
+ve afectado salvo que use rutas que empiecen por `/api/public/files/`,
+`/api/public/buffer-image/` o `/api/public/directory/`.
+
+Comprobación desde fuera (móvil con datos):
+`http://TU_IP/api/public/buffer-image/0` debe mostrar una imagen y
+`http://TU_IP/api/projects` no debe llegar a PixelAgents.
 
 ## Problema Original (Ya Resuelto)
 
@@ -43,7 +89,7 @@ Esto ocurría porque **Buffer no podía acceder a las imágenes desde internet**
 PixelAgents genera archivos (imágenes, videos) y los expone a través de URLs públicas para que Buffer pueda descargarlos. Por ejemplo:
 
 ```
-http://TU_IP_PUBLICA:8080/api/public/files/tenant123/execution-id/file-id/imagen.png
+http://TU_IP_PUBLICA/api/public/files/tenant123/execution-id/file-id/imagen.png
 ```
 
 Si la URL contiene `localhost` o `127.0.0.1`, Buffer no puede acceder a ella desde internet y la publicación falla.

@@ -1290,7 +1290,7 @@ app.MapGet("/api/project-modules/{projectModuleId:guid}/directory-index", async 
     var directory = await FileDirectoryPublisher.LoadAsync(db, projectModuleId);
     if (directory is null) return Results.NotFound();
 
-    var publicBaseUrl = (configuration["BaseUrl"] ?? configuration["AllowedOrigin"] ?? "").TrimEnd('/');
+    var publicBaseUrl = PublicMediaUrl.BaseUrl(configuration);
     var index = FileDirectoryPublisher.Resolve(
         directory, tenantDbName, publicBaseUrl,
         FileDirectoryIndex.ParseFolderSelection(folder));
@@ -1334,7 +1334,7 @@ app.MapGet("/api/module-files", async (
 
     // De los nodos Directorio, la URL con la que exponemos cada fichero. El
     // resto de ficheros no se publican por esta via y se quedan sin URL.
-    var publicBaseUrl = (configuration["BaseUrl"] ?? configuration["AllowedOrigin"] ?? "").TrimEnd('/');
+    var publicBaseUrl = PublicMediaUrl.BaseUrl(configuration);
     var publicUrls = await FileDirectoryPublisher.BuildHostedUrlsAsync(
         db,
         files.Select(f => f.ProjectModuleId).Distinct().ToList(),
@@ -3677,7 +3677,7 @@ app.MapMethods($"{FileDirectoryIndex.PublicRoute}/{{tenant}}/{{moduleId:guid}}",
 
         // Misma base que usa el executor al resolver el indice, para que la URL
         // que sale por el pipeline y la que sirve este endpoint sean la misma.
-        var publicBaseUrl = (configuration["BaseUrl"] ?? configuration["AllowedOrigin"] ?? "").TrimEnd('/');
+        var publicBaseUrl = PublicMediaUrl.BaseUrl(configuration);
         var index = FileDirectoryPublisher.Resolve(directory, tenant, publicBaseUrl);
 
         // Un directorio con el indice mal no esta publicado: no se responde con
@@ -3718,7 +3718,7 @@ app.MapMethods($"{FileDirectoryIndex.PublicRoute}/{{tenant}}/{{moduleId:guid}}/{
         var directory = await FileDirectoryPublisher.LoadAsync(db, moduleId);
         if (directory is null) return Results.NotFound();
 
-        var publicBaseUrl = (configuration["BaseUrl"] ?? configuration["AllowedOrigin"] ?? "").TrimEnd('/');
+        var publicBaseUrl = PublicMediaUrl.BaseUrl(configuration);
         var index = FileDirectoryPublisher.Resolve(directory, tenant, publicBaseUrl);
         if (!index.IsValid) return Results.NotFound();
 
@@ -3772,7 +3772,7 @@ app.MapGet("/api/buffer-pool/status", async (
             s.ContentType,
             s.FileSize,
             s.CreatedAt,
-            url = $"{builder.Configuration["BaseUrl"]?.TrimEnd('/') ?? ""}/api/public/buffer-image/{s.Slot}"
+            url = $"{PublicMediaUrl.BaseUrl(builder.Configuration)}/api/public/buffer-image/{s.Slot}"
         })
     });
 }).RequireAuthorization();
