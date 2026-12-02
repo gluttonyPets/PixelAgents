@@ -90,6 +90,8 @@ echo "🧹 Liberando espacio antes del build..."
 limpiar_docker
 df -h / | tail -1 | awk '{print "   Disco libre: " $4 " de " $2}'
 
+# Red compartida con el proxy del puerto 80 (ficheros publicos para Buffer).
+docker network create media-proxy >/dev/null 2>&1 || true
 docker compose build --no-cache
 docker compose up -d
 

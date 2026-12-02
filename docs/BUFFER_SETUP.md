@@ -50,25 +50,50 @@ SignalR y Swagger devuelven 404 por ese puerto.
 En `.env`: `MEDIA_BIND=0.0.0.0:80`. Abre el 80 en el firewall y reinicia
 (`docker compose up -d`).
 
-### Si el puerto 80 ya lo usa otro proyecto (caso habitual)
+### Si el puerto 80 ya lo usa otro proyecto en Docker (caso de producción)
 
-Deja `MEDIA_BIND` por defecto (`127.0.0.1:8081`, solo accesible desde la propia
-máquina) y añade al servidor web que ya escucha en el 80 un reenvío **solo** de
-esas rutas. Con nginx, dentro del `server` que atiende la IP pública:
+El contenedor `pixelagents` está en la red de Docker `media-proxy` con el alias
+`pixelagents-media` (la crea `deploy.sh`). El proxy del otro proyecto se une a esa
+red y reenvía **solo** las rutas públicas:
 
-```nginx
-location ~ ^/api/public/(files|buffer-image|directory)/ {
-    limit_except GET { deny all; }
-    proxy_pass http://127.0.0.1:8081;
-    proxy_set_header Host $host;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_read_timeout 120;
-}
-```
+1. En el `docker-compose.yml` del otro proyecto, al servicio del proxy:
+   ```yaml
+   services:
+     proxy:
+       networks:
+         - default
+         - media-proxy
+   networks:
+     media-proxy:
+       name: media-proxy
+       external: true
+   ```
+2. En su configuración de nginx, dentro del `server` que atiende la IP pública en
+   el puerto 80:
+   ```nginx
+   location ~ ^/api/public/(files|buffer-image|directory)/ {
+       # Resolver de Docker + variable: si PixelAgents está caído, este nginx
+       # arranca igual y solo esas rutas dan 502 (el otro proyecto no se cae).
+       resolver 127.0.0.11 valid=30s;
+       set $pixelagents_media http://pixelagents-media:8081;
+       limit_except GET { deny all; }
+       proxy_pass $pixelagents_media;
+       proxy_set_header Host $host;
+       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+       proxy_read_timeout 120;
+   }
+   ```
+3. Recrea el proxy (`docker compose up -d` en el otro proyecto) y comprueba la
+   configuración con `docker compose exec proxy nginx -t`.
 
-Después `sudo nginx -t && sudo systemctl reload nginx`. El otro proyecto no se
-ve afectado salvo que use rutas que empiecen por `/api/public/files/`,
-`/api/public/buffer-image/` o `/api/public/directory/`.
+El otro proyecto no se ve afectado salvo que use rutas que empiecen por
+`/api/public/files/`, `/api/public/buffer-image/` o `/api/public/directory/`.
+
+### Si el puerto 80 lo usa un nginx instalado en el host
+
+Igual que el bloque anterior, pero con `proxy_pass http://127.0.0.1:8081;` (sin
+`resolver` ni variable): `MEDIA_BIND` publica ese puerto solo en local. Después
+`sudo nginx -t && sudo systemctl reload nginx`.
 
 Comprobación desde fuera (móvil con datos):
 `http://TU_IP/api/public/buffer-image/0` debe mostrar una imagen y

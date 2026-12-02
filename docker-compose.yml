@@ -30,6 +30,13 @@ services:
       - "${MEDIA_BIND:-127.0.0.1:8081}:8081"
     volumes:
       - media:/app/GeneratedMedia
+    networks:
+      default:
+      # Red compartida con el proxy que ocupa el 80 del host (otro proyecto): llega
+      # a los ficheros publicos en http://pixelagents-media:8081 sin abrir puertos.
+      media-proxy:
+        aliases:
+          - pixelagents-media
     environment:
       # Sello del build para el pie del panel. Al venir tambien por entorno, un
       # `docker compose up -d` lo refresca sin tener que reconstruir la imagen;
@@ -72,3 +79,9 @@ services:
 volumes:
   pgdata:
   media:
+
+networks:
+  # La crea deploy.sh si no existe (docker network create media-proxy).
+  media-proxy:
+    name: media-proxy
+    external: true
