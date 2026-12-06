@@ -10,6 +10,11 @@
     proyecto solo tendras que asignar la conexion, sin volver a meter credenciales.
 </p>
 
+<details class="messaging-help" open="@(_conns.Count == 0)">
+    <summary><i class="bi bi-question-circle"></i> ¿Como creo una conexion de Telegram?</summary>
+    @HelpSteps
+</details>
+
 @if (_loading)
 {
     <PageLoader Variant="table" Rows="3" Label="Cargando conexiones..." />
@@ -106,6 +111,10 @@ else
                     <input type="text" @bind="_chatId" placeholder="-1001234567890" />
                     <span class="text-sm text-muted">Chat o canal destino. Lo obtienes con /getUpdates.</span>
                 </div>
+                <details class="messaging-help">
+                    <summary><i class="bi bi-question-circle"></i> ¿De donde saco el token y el chat ID?</summary>
+                    @HelpSteps
+                </details>
             </div>
             <div class="modal-footer">
                 <button class="btn btn-sm" @onclick="CancelModal" disabled="@_saving">Cancelar</button>
@@ -129,6 +138,43 @@ else
     private string _chatId = "";
     private bool _saving;
     private string? _error;
+
+    // Guia paso a paso; se muestra en la pagina y dentro del modal.
+    private static readonly RenderFragment HelpSteps = @<ol class="messaging-help-steps">
+        <li>
+            <strong>Crea el bot.</strong> En Telegram abre <code>@@BotFather</code>, envia
+            <code>/newbot</code>, elige un nombre y un usuario que termine en <code>bot</code>.
+            Te devolvera el <strong>Bot Token</strong> (<code>123456:ABC-DEF...</code>). Copialo.
+        </li>
+        <li>
+            <strong>Escribe al bot desde el chat que vas a usar.</strong>
+            <ul>
+                <li>Chat privado: abre tu bot, pulsa <em>Iniciar</em> y mandale cualquier mensaje.</li>
+                <li>Grupo: anade el bot al grupo y envia <code>/start@@tu_bot</code> (con el modo
+                    privacidad el bot solo ve comandos y menciones).</li>
+            </ul>
+        </li>
+        <li>
+            <strong>Saca el Chat ID.</strong> Abre en el navegador
+            <code>https://api.telegram.org/bot&lt;TOKEN&gt;/getUpdates</code> (pon tu token en
+            lugar de <code>&lt;TOKEN&gt;</code>) y busca <code>"chat":{"id":...}</code>. Un chat
+            privado es un numero positivo; un grupo empieza por <code>-</code> (los supergrupos,
+            por <code>-100</code>).
+            <div class="text-sm text-muted">
+                Hazlo antes de guardar la conexion: despues la app lee los mensajes del bot y
+                <code>getUpdates</code> puede salir vacio o dar error 409. Para un chat privado
+                tambien vale tu ID de usuario, que te da <code>@@userinfobot</code>.
+            </div>
+        </li>
+        <li>
+            <strong>Guarda la conexion.</strong> Pulsa <em>+ Nueva conexion</em>, pon un nombre,
+            pega el token y el chat ID, y pulsa <em>Guardar</em>.
+        </li>
+        <li>
+            <strong>Asignala.</strong> En el proyecto (ajustes &gt; Mensajeria) o en un agente. Cada
+            agente necesita su propio bot, y solo ese chat podra hablar con el.
+        </li>
+    </ol>;
 
     protected override async Task OnInitializedAsync() => await Load();
 
