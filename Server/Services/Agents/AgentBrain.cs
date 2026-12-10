@@ -7,7 +7,7 @@ namespace Server.Services.Agents
     /// <summary>Una skill tal como la ve el agente al decidir.</summary>
     public sealed record SkillView(
         Guid ProjectId, string Name, string? Description,
-        IReadOnlyList<string> Variables, int? MaxRunsPerDay, int UsedToday)
+        IReadOnlyList<string> Variables, int? MaxRunsPerDay, int UsedToday, string? State = null)
     {
         public int? Remaining => MaxRunsPerDay is null ? null : Math.Max(0, MaxRunsPerDay.Value - UsedToday);
     }
@@ -16,7 +16,8 @@ namespace Server.Services.Agents
     public sealed record AgentAction(Guid ProjectId, string Prompt, Dictionary<string, string> Variables, string? Reason);
 
     /// <summary>Lo que devuelve el modelo del agente en cada turno.</summary>
-    public sealed record AgentDecision(string Reply, IReadOnlyList<AgentAction> Actions, string? TasksUpdate);
+    public sealed record AgentDecision(string Reply, IReadOnlyList<AgentAction> Actions, string? TasksUpdate,
+        IReadOnlyList<ProposedChange> Changes);
 
     /// <summary>
     /// Parte pura del agente: construye el prompt (indicaciones + skills + cupo) e
@@ -51,6 +52,8 @@ namespace Server.Services.Agents
                 sb.AppendLine($"  cupo: {quota}");
                 if (s.Variables.Count > 0) sb.AppendLine($"  variables: {string.Join(", ", s.Variables)}");
                 sb.AppendLine($"  descripcion: {(string.IsNullOrWhiteSpace(s.Description) ? "(sin descripcion)" : s.Description!.Trim().Replace("\n", "\n  "))}");
+                if (!string.IsNullOrWhiteSpace(s.State))
+                    sb.AppendLine($"  {s.State!.Replace("\n", "\n  ")}");
             }
             sb.AppendLine();
             sb.AppendLine(@"[Como trabajas]
@@ -58,9 +61,11 @@ namespace Server.Services.Agents
 - Una skill se lanza con un prompt: escribelo completo y concreto, es lo unico que recibira.
 - Si no hay nada util que hacer, no hagas nada y dilo en una frase.
 - Si tu responsable te pide cambiar tus tareas, devuelve en tasks_update el texto completo de las nuevas tareas.
-
-Responde SOLO con un objeto JSON, sin texto alrededor:
-{""reply"": ""mensaje para tu responsable"", ""actions"": [{""skill_id"": ""id"", ""prompt"": ""..."", ""variables"": {""clave"": ""valor""}, ""reason"": ""por que""}], ""tasks_update"": null}");
+");
+            if (skills.Count > 0)
+                sb.AppendLine(AgentChanges.PromptInstructions).AppendLine();
+            sb.AppendLine(@"Responde SOLO con un objeto JSON, sin texto alrededor:
+{""reply"": ""mensaje para tu responsable"", ""actions"": [{""skill_id"": ""id"", ""prompt"": ""..."", ""variables"": {""clave"": ""valor""}, ""reason"": ""por que""}], ""changes"": [{""type"": ""planned_add"", ""project_id"": ""id"", ""content"": ""..."", ""reason"": ""por que""}], ""tasks_update"": null}");
             return sb.ToString();
         }
 
@@ -104,7 +109,7 @@ Responde SOLO con un objeto JSON, sin texto alrededor:
         {
             var json = AgentAi.ExtractJsonObject(raw);
             if (json is null)
-                return new AgentDecision(raw?.Trim() ?? "", [], null);
+                return new AgentDecision(raw?.Trim() ?? "", [], null, []);
 
             try
             {
@@ -137,11 +142,27 @@ Responde SOLO con un objeto JSON, sin texto alrededor:
                     }
                 }
 
-                return new AgentDecision(reply.Trim(), actions, tasksUpdate);
+                var changes = new List<ProposedChange>();
+                if (root.TryGetProperty("changes", out var carr) && carr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var c in carr.EnumerateArray())
+                    {
+                        if (c.ValueKind != JsonValueKind.Object) continue;
+                        var type = c.TryGetProperty("type", out var tEl) && tEl.ValueKind == JsonValueKind.String ? tEl.GetString() : null;
+                        if (string.IsNullOrWhiteSpace(type)) continue;
+                        if (!c.TryGetProperty("project_id", out var pEl) || pEl.ValueKind != JsonValueKind.String
+                            || !Guid.TryParse(pEl.GetString(), out var pid))
+                            continue;
+                        var reason = c.TryGetProperty("reason", out var rEl) && rEl.ValueKind == JsonValueKind.String ? rEl.GetString() : null;
+                        changes.Add(new ProposedChange(type!.Trim().ToLowerInvariant(), pid, c.GetRawText(), reason));
+                    }
+                }
+
+                return new AgentDecision(reply.Trim(), actions, tasksUpdate, changes);
             }
             catch (JsonException)
             {
-                return new AgentDecision(raw?.Trim() ?? "", [], null);
+                return new AgentDecision(raw?.Trim() ?? "", [], null, []);
             }
         }
 

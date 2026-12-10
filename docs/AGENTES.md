@@ -59,12 +59,13 @@ hace un solo turno a la vez.
 
 1. Actualiza los usos que estaban en curso con el estado real de su ejecución.
 2. Monta el system prompt (`AgentBrain.BuildSystemPrompt`). Lleva las indicaciones y
-   la fecha local, y cada skill con su id, su descripción, sus variables y el cupo que
-   le queda hoy.
+   la fecha local, y cada skill con su id, su descripción, sus variables, el cupo que
+   le queda hoy y su **estado** (ajustes, programación y cola; ver "Cambios en los
+   pipelines").
 3. La entrada lleva los últimos 20 mensajes, los últimos 10 usos de skills y lo que
    dispara el turno.
 4. El modelo responde **solo JSON**:
-   `{"reply": "...", "actions": [{"skill_id", "prompt", "variables", "reason"}], "tasks_update": null}`.
+   `{"reply": "...", "actions": [{"skill_id", "prompt", "variables", "reason"}], "changes": [{"type", "project_id", "payload", "reason"}], "tasks_update": null}`.
    Si no devuelve JSON válido, el texto se toma como respuesta y no se ejecuta nada.
 5. Cada acción se valida (`AgentBrain.Validate`): la skill tiene que estar asignada,
    el prompt no puede estar vacío y tiene que quedar cupo. Las acciones de un mismo turno
@@ -79,9 +80,37 @@ hace un solo turno a la vez.
    pipeline (si hay `BaseUrl`). Si la ejecución queda en pausa por una interacción
    humana, el uso sigue `Running` hasta que termine.
 
+Los `changes` no se lanzan: se proponen y esperan confirmación (siguiente sección).
+
 Estados de un uso (`AgentSkillRun.Status`): `PendingApproval`, `Rejected`, `Running`,
 `Completed`, `Failed` y `Blocked`. Cuentan para el cupo diario `PendingApproval`,
 `Running`, `Completed` y `Failed`: una propuesta pendiente reserva su uso.
+
+## Cambios en los pipelines (`AgentChanges`)
+
+El agente conoce y puede proponer cambios en la programación, la cola de
+planificaciones y los ajustes de sus skills. **No** puede tocar la estructura del
+pipeline: módulos, conexiones, variables y prompts de los módulos quedan fuera.
+
+- **Estado en el prompt** (`AgentChanges.BuildStatesAsync`): por cada skill, sus
+  ajustes, su `ProjectSchedule` (cron, zona, activa, usa la cola, próxima ejecución) y
+  hasta 10 elementos pendientes de la cola de `PlannedPrompt` con su `planned_id`.
+- **Tipos** (`AgentChangeTypes`):
+  - `schedule_set`: crea la programación o cambia parte de ella (cron, zona, activa,
+    usa la cola, prompt). Para crearla hace falta el cron; el cron y la zona se validan.
+  - `schedule_delete`: borra la programación.
+  - `planned_add`, `planned_update` y `planned_delete`: añade al final de la cola, edita
+    o quita un elemento. Solo se editan y quitan elementos pendientes.
+  - `settings_update`: nombre, descripción, contexto, fijado, de prueba y aprendizaje.
+    Solo se acepta en un turno que haya iniciado un **mensaje** del responsable: el
+    agente no se cambia ajustes por su cuenta al despertar.
+- **Siempre se confirman**, también en agentes autónomos. Cada cambio se valida (tipo
+  conocido y pipeline asignado como skill), se describe en seco y se guarda como
+  `Pending`. Se manda a Telegram con botones Confirmar/Rechazar (`ag:cy:{id}` y
+  `ag:cn:{id}`) y aparece en la pestaña Actividad.
+- Al confirmar (`AgentRuntime.ResolveChangeAsync`) se vuelve a comprobar que el pipeline
+  sigue asignado y se aplica. Estados: `Pending`, `Applied`, `Rejected` y `Failed` (con
+  el motivo en `Error`).
 
 ## Telegram
 
@@ -99,7 +128,8 @@ Estados de un uso (`AgentSkillRun.Status`): `PendingApproval`, `Rejected`, `Runn
 
   Ambos siguen al `TelegramUpdateHandler`, así que un pipeline puede usar el mismo bot
   para sus interacciones.
-- Botones de aprobación: `ag:ok:{runId}` y `ag:no:{runId}`, que caben en los 64 bytes de
+- Botones de aprobación: `ag:ok:{runId}` y `ag:no:{runId}` para skills, y
+  `ag:cy:{changeId}` y `ag:cn:{changeId}` para cambios. Caben en los 64 bytes de
   `callback_data`. La deduplicación usa `ProcessedTelegramUpdates` con la clave
   `agent:{chat}:{update}`.
 
@@ -115,20 +145,23 @@ Vacío significa automático (el barato).
 ## Piezas técnicas
 
 - Modelos: `Server/Models/Agent.cs` (`Agent`, `AgentSkill`, `AgentSkillRun`,
-  `AgentMessage`, `TenantSetting`) y las columnas `Project.SkillDescription*`.
-- Migración manual: `TenantDbContextFactory.ApplyPendingColumns`. `AgentSkillRuns` y
-  `AgentMessages` no tienen FK: son histórico y se borran a mano al borrar el agente.
+  `AgentMessage`, `AgentChange`, `TenantSetting`) y las columnas
+  `Project.SkillDescription*`.
+- Migración manual: `TenantDbContextFactory.ApplyPendingColumns`. `AgentSkillRuns`,
+  `AgentMessages` y `AgentChanges` no tienen FK: son histórico y se borran a mano al borrar el agente.
 - Servicios en `Server/Services/Agents/`:
   - `AgentAi`: resuelve el modelo y hace la llamada de texto.
   - `SkillDescriptionService`.
   - `AgentBrain`: la parte pura (prompt, JSON, cupo).
+  - `AgentChanges`: estado de las skills y cambios propuestos (validar, describir,
+    aplicar).
   - `AgentRuntime`.
   - `AgentSchedulerBackgroundService`: revisa cada 30 s y reclama cada despertar con
     un `UPDATE` condicional sobre `NextWakeAt`.
   - `AgentBotDirectory` y `AgentTelegramRouter`.
 - Endpoints en `Server/Endpoints/AgentEndpoints.cs`:
-  - `/api/agents` (CRUD, más `skills`, `activity`, `chat`, `wake` y
-    `runs/{id}/approval`);
+  - `/api/agents` (CRUD, más `skills`, `activity`, `chat`, `wake`,
+    `runs/{id}/approval` y `changes/{id}/approval`);
   - `/api/projects/{id}/skill-description` (`GET`, `PUT` y `POST …/generate`);
   - `/api/settings/agents`.
 - Cliente:

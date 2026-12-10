@@ -101,6 +101,52 @@ namespace Server.Models
         public static readonly string[] CountsTowardsQuota = [PendingApproval, Running, Completed, Failed];
     }
 
+    /// <summary>
+    /// Cambio que el agente propone sobre un pipeline que tiene como skill: su programacion,
+    /// su cola del planificador o sus ajustes. Nunca toca la estructura del pipeline y
+    /// siempre espera la confirmacion del responsable. Ver docs/AGENTES.md.
+    /// </summary>
+    public class AgentChange
+    {
+        public Guid Id { get; set; }
+        public Guid AgentId { get; set; }
+        public Guid ProjectId { get; set; }
+        /// <summary>Ver <see cref="AgentChangeTypes"/>.</summary>
+        public string Type { get; set; } = default!;
+        /// <summary>Datos del cambio tal como los propuso el agente (JSON).</summary>
+        public string PayloadJson { get; set; } = "{}";
+        /// <summary>Resumen legible del cambio, el que se ensena al pedir confirmacion.</summary>
+        public string Summary { get; set; } = default!;
+        public string? Reason { get; set; }
+        /// <summary>Ver <see cref="AgentChangeStatus"/>.</summary>
+        public string Status { get; set; } = AgentChangeStatus.Pending;
+        public string? Error { get; set; }
+        public DateTime CreatedAt { get; set; }
+        public DateTime? ResolvedAt { get; set; }
+    }
+
+    public static class AgentChangeTypes
+    {
+        public const string ScheduleSet = "schedule_set";
+        public const string ScheduleDelete = "schedule_delete";
+        public const string PlannedAdd = "planned_add";
+        public const string PlannedUpdate = "planned_update";
+        public const string PlannedDelete = "planned_delete";
+        public const string SettingsUpdate = "settings_update";
+
+        public static readonly string[] All =
+            [ScheduleSet, ScheduleDelete, PlannedAdd, PlannedUpdate, PlannedDelete, SettingsUpdate];
+    }
+
+    public static class AgentChangeStatus
+    {
+        public const string Pending = "Pending";
+        public const string Applied = "Applied";
+        public const string Rejected = "Rejected";
+        /// <summary>Aprobado pero no se pudo aplicar (el pipeline cambio entretanto...).</summary>
+        public const string Failed = "Failed";
+    }
+
     /// <summary>Mensaje de la conversacion con el agente (Telegram o sistema).</summary>
     public class AgentMessage
     {

@@ -17,6 +17,7 @@ namespace Server.Data
         public DbSet<AgentSkill> AgentSkills => Set<AgentSkill>();
         public DbSet<AgentSkillRun> AgentSkillRuns => Set<AgentSkillRun>();
         public DbSet<AgentMessage> AgentMessages => Set<AgentMessage>();
+        public DbSet<AgentChange> AgentChanges => Set<AgentChange>();
         public DbSet<TenantSetting> TenantSettings => Set<TenantSetting>();
         public DbSet<Project> Projects => Set<Project>();
         public DbSet<ProjectVariable> ProjectVariables => Set<ProjectVariable>();
@@ -547,6 +548,18 @@ namespace Server.Data
                 e.HasKey(x => x.Id);
                 e.Property(x => x.Prompt).HasColumnType("text");
                 e.Property(x => x.VariablesJson).HasColumnType("text");
+                e.Property(x => x.Reason).HasColumnType("text");
+                e.Property(x => x.Status).IsRequired().HasMaxLength(50);
+                e.Property(x => x.Error).HasColumnType("text");
+                e.HasIndex(x => new { x.AgentId, x.CreatedAt });
+            });
+
+            modelBuilder.Entity<AgentChange>(e =>
+            {
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Type).IsRequired().HasMaxLength(50);
+                e.Property(x => x.PayloadJson).IsRequired().HasColumnType("text");
+                e.Property(x => x.Summary).IsRequired().HasColumnType("text");
                 e.Property(x => x.Reason).HasColumnType("text");
                 e.Property(x => x.Status).IsRequired().HasMaxLength(50);
                 e.Property(x => x.Error).HasColumnType("text");

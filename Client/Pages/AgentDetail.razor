@@ -321,6 +321,26 @@ else
                         }
                     }
 
+                    var pendingChanges = _activity.Changes?.Where(c => c.Status == "Pending").ToList() ?? [];
+                    @if (pendingChanges.Count > 0)
+                    {
+                        <h4 class="agent-section-title">Cambios pendientes de confirmar</h4>
+                        @foreach (var c in pendingChanges)
+                        {
+                            <div class="agent-pending">
+                                <div>
+                                    <strong>@ChangeLabel(c.Type) &middot; @c.ProjectName</strong>
+                                    <p class="text-sm">@c.Summary</p>
+                                    @if (!string.IsNullOrWhiteSpace(c.Reason)) { <p class="text-sm text-muted">Motivo: @c.Reason</p> }
+                                </div>
+                                <div class="agent-pending-actions">
+                                    <button class="btn btn-sm btn-primary" @onclick="() => ResolveChange(c, true)">Confirmar</button>
+                                    <button class="btn btn-sm" @onclick="() => ResolveChange(c, false)">Rechazar</button>
+                                </div>
+                            </div>
+                        }
+                    }
+
                     <h4 class="agent-section-title">Conversacion
                         <button class="btn btn-sm" style="margin-left:auto" @onclick="LoadActivity"><i class="bi bi-arrow-clockwise"></i></button>
                     </h4>
@@ -359,9 +379,31 @@ else
                                     {
                                         <tr>
                                             <td>@r.CreatedAt.ToLocalTime().ToString("dd MMM HH:mm")</td>
-                                            <td><a href="/projects/@r.ProjectId">@r.ProjectName</a></td>
+                                            <td><a class="agent-table-link" href="/projects/@r.ProjectId">@r.ProjectName</a></td>
                                             <td><span class="badge @StatusBadge(r.Status)" title="@r.Error">@StatusLabel(r.Status)</span></td>
                                             <td class="agent-run-prompt" title="@r.Prompt">@r.Prompt</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+
+                    var doneChanges = _activity.Changes?.Where(c => c.Status != "Pending").ToList() ?? [];
+                    @if (doneChanges.Count > 0)
+                    {
+                        <h4 class="agent-section-title">Cambios propuestos</h4>
+                        <div class="table-wrap">
+                            <table class="data-table">
+                                <thead><tr><th>Cuando</th><th>Pipeline</th><th>Cambio</th><th>Estado</th></tr></thead>
+                                <tbody>
+                                    @foreach (var c in doneChanges)
+                                    {
+                                        <tr>
+                                            <td>@c.CreatedAt.ToLocalTime().ToString("dd MMM HH:mm")</td>
+                                            <td><a class="agent-table-link" href="/projects/@c.ProjectId">@c.ProjectName</a></td>
+                                            <td class="agent-run-prompt" title="@c.Summary">@c.Summary</td>
+                                            <td><span class="badge @ChangeBadge(c.Status)" title="@c.Error">@ChangeStatusLabel(c.Status)</span></td>
                                         </tr>
                                     }
                                 </tbody>
@@ -404,7 +446,9 @@ else
     private string? _descriptionDraft;
     private Form _f = new();
 
-    private int PendingCount => _activity?.Runs.Count(r => r.Status == "PendingApproval") ?? 0;
+    private int PendingCount =>
+        (_activity?.Runs.Count(r => r.Status == "PendingApproval") ?? 0)
+        + (_activity?.Changes?.Count(c => c.Status == "Pending") ?? 0);
 
     private IEnumerable<ProjectResponse> AvailableProjects =>
         _projects.Where(p => _agent!.Skills.All(s => s.ProjectId != p.Id)).OrderBy(p => p.Name);
@@ -609,6 +653,42 @@ else
         if (error is not null) _error = error; else _notice = reply;
         await Refresh();
     }
+
+    private async Task ResolveChange(AgentChangeResponse c, bool approved)
+    {
+        _error = null; _notice = null;
+        var (reply, error) = await Api.ResolveAgentChangeAsync(AgentId, c.Id, approved);
+        if (error is not null) _error = error;
+        else if (reply?.StartsWith("No se pudo", StringComparison.Ordinal) == true) _error = reply;
+        else _notice = reply;
+        await Refresh();
+    }
+
+    private static string ChangeLabel(string type) => type switch
+    {
+        "schedule_set" => "Programacion",
+        "schedule_delete" => "Borrar programacion",
+        "planned_add" => "Anadir a la cola",
+        "planned_update" => "Editar la cola",
+        "planned_delete" => "Quitar de la cola",
+        "settings_update" => "Ajustes",
+        _ => type,
+    };
+
+    private static string ChangeStatusLabel(string s) => s switch
+    {
+        "Applied" => "Aplicado",
+        "Rejected" => "Rechazado",
+        "Failed" => "No aplicado",
+        _ => s,
+    };
+
+    private static string ChangeBadge(string s) => s switch
+    {
+        "Applied" => "badge-success",
+        "Failed" => "badge-danger",
+        _ => "badge-muted",
+    };
 
     private async Task Refresh()
     {

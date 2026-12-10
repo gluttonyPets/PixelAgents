@@ -40,7 +40,9 @@ namespace Server.Services.Agents
             var isCallback = !string.IsNullOrWhiteSpace(update.CallbackQueryId);
 
             // Botones de otro flujo (interacciones de pipeline) en el mismo bot: no son nuestros.
-            var isAgentCallback = AgentRuntime.TryParseCallback(update.Text, out var runId, out var approved);
+            var isRunCallback = AgentRuntime.TryParseCallback(update.Text, out var runId, out var approved);
+            var isChangeCallback = AgentRuntime.TryParseChangeCallback(update.Text, out var changeId, out var changeApproved);
+            var isAgentCallback = isRunCallback || isChangeCallback;
             if (isCallback && !isAgentCallback) return false;
 
             // Respuesta citada a una pregunta de un pipeline: la atiende el flujo de interacciones.
@@ -66,7 +68,9 @@ namespace Server.Services.Agents
                 try { await _telegram.AnswerCallbackQueryAsync(bot.BotToken, update.CallbackQueryId!); } catch { }
                 if (update.MessageId is { } msgId)
                     try { await _telegram.ClearMessageKeyboardAsync(bot.BotToken, chatId, msgId); } catch { }
-                var result = await _runtime.ResolveApprovalAsync(bot.TenantDbName, runId, approved);
+                var result = isChangeCallback
+                    ? await _runtime.ResolveChangeAsync(bot.TenantDbName, changeId, changeApproved)
+                    : await _runtime.ResolveApprovalAsync(bot.TenantDbName, runId, approved);
                 try { await _telegram.SendTextMessageAsync(config, result); } catch { }
                 return true;
             }

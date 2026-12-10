@@ -22,6 +22,9 @@ namespace Server.Services.Agents
         /// <summary>Prefijo del callback_data de los botones de aprobacion de los agentes.</summary>
         public const string CallbackApprove = "ag:ok:";
         public const string CallbackReject = "ag:no:";
+        /// <summary>Prefijo de los botones de confirmacion de cambios (programacion, cola, ajustes).</summary>
+        public const string CallbackChangeApprove = "ag:cy:";
+        public const string CallbackChangeReject = "ag:cn:";
 
         private readonly IServiceScopeFactory _scopes;
         private readonly ExecutionCancellationService _cancellation;
@@ -91,6 +94,48 @@ namespace Server.Services.Agents
             await db.SaveChangesAsync(ct);
             StartRunsInBackground(tenantDbName, agent.Id, [run.Id]);
             return $"Aprobado: lanzando {projectName}.";
+        }
+
+        /// <summary>Confirmacion de un cambio propuesto (boton de Telegram o la web).</summary>
+        public async Task<string> ResolveChangeAsync(string tenantDbName, Guid changeId, bool approved, CancellationToken ct = default)
+        {
+            using var scope = _scopes.CreateScope();
+            await using var db = scope.ServiceProvider.GetRequiredService<ITenantDbContextFactory>().Create(tenantDbName);
+
+            var change = await db.AgentChanges.FirstOrDefaultAsync(c => c.Id == changeId, ct);
+            if (change is null) return "Ese cambio ya no existe.";
+            if (change.Status != AgentChangeStatus.Pending) return "Ese cambio ya estaba resuelto.";
+
+            change.ResolvedAt = DateTime.UtcNow;
+            if (!approved)
+            {
+                change.Status = AgentChangeStatus.Rejected;
+                AddMessage(db, change.AgentId, "system", $"Cambio rechazado: {change.Summary}");
+                await db.SaveChangesAsync(ct);
+                return $"Rechazado: {change.Summary}";
+            }
+
+            // Se revalida contra el estado de ahora: la cola o la programacion pueden haber
+            // cambiado desde que se propuso, y la skill puede haberse quitado.
+            var stillAssigned = await db.AgentSkills.AnyAsync(s => s.AgentId == change.AgentId && s.ProjectId == change.ProjectId, ct);
+            var error = stillAssigned ? await AgentChanges.ApplyAsync(db, change, ct) : "ese pipeline ya no es una skill del agente";
+            if (error is not null)
+            {
+                // ApplyAsync no guarda si falla; se descarta lo que pudiera quedar a medias.
+                db.ChangeTracker.Clear();
+                var fresh = await db.AgentChanges.FirstAsync(c => c.Id == changeId, ct);
+                fresh.Status = AgentChangeStatus.Failed;
+                fresh.Error = error;
+                fresh.ResolvedAt = DateTime.UtcNow;
+                AddMessage(db, change.AgentId, "system", $"No se pudo aplicar: {change.Summary} ({error})");
+                await db.SaveChangesAsync(ct);
+                return $"No se pudo aplicar: {error}.";
+            }
+
+            change.Status = AgentChangeStatus.Applied;
+            AddMessage(db, change.AgentId, "system", $"Cambio aplicado: {change.Summary}");
+            await db.SaveChangesAsync(ct);
+            return $"Hecho: {change.Summary}";
         }
 
         // ─────────────────────────── turno ───────────────────────────
@@ -208,8 +253,32 @@ namespace Server.Services.Agents
                     db.AgentSkillRuns.Add(run);
                 }
 
-                if (agent.RequireApproval && proposals.Count > 0 && agent.MessagingConnection is null)
-                    lines.Add("(Tengo propuestas pendientes de aprobar en la pagina del agente.)");
+                // Cambios en programacion, cola o ajustes: siempre esperan confirmacion.
+                var skillIds = skills.Select(s => s.ProjectId).ToHashSet();
+                var changeProposals = new List<AgentChange>();
+                foreach (var proposed in decision.Changes)
+                {
+                    var rejection = AgentChanges.ValidateBasic(proposed, skillIds, trigger == AgentBrain.TriggerMessage);
+                    string? summary = null;
+                    if (rejection is null)
+                        (summary, rejection) = await AgentChanges.DescribeAsync(db, proposed.Type, proposed.ProjectId, proposed.PayloadJson, ct);
+                    if (rejection is not null)
+                    {
+                        lines.Add($"(No puedo proponer ese cambio: {rejection}.)");
+                        continue;
+                    }
+                    var change = new AgentChange
+                    {
+                        Id = Guid.NewGuid(), AgentId = agentId, ProjectId = proposed.ProjectId, Type = proposed.Type,
+                        PayloadJson = proposed.PayloadJson, Summary = summary!, Reason = proposed.Reason,
+                        Status = AgentChangeStatus.Pending, CreatedAt = now,
+                    };
+                    db.AgentChanges.Add(change);
+                    changeProposals.Add(change);
+                }
+
+                if ((agent.RequireApproval && proposals.Count > 0 || changeProposals.Count > 0) && agent.MessagingConnection is null)
+                    lines.Add("(Tengo propuestas pendientes de confirmar en la pagina del agente.)");
 
                 var reply = lines.Count > 0 ? string.Join("\n\n", lines) : "Nada que hacer por ahora.";
                 AddMessage(db, agentId, "agent", reply);
@@ -225,6 +294,17 @@ namespace Server.Services.Agents
                     [
                         ("Aprobar", CallbackApprove + run.Id.ToString("N")),
                         ("Rechazar", CallbackReject + run.Id.ToString("N")),
+                    ]);
+                }
+
+                foreach (var change in changeProposals)
+                {
+                    var text3 = $"Propongo un cambio:\n\n{change.Summary}"
+                        + (string.IsNullOrWhiteSpace(change.Reason) ? "" : $"\n\nMotivo: {change.Reason}");
+                    await SendWithButtonsAsync(telegram, agent, text3,
+                    [
+                        ("Confirmar", CallbackChangeApprove + change.Id.ToString("N")),
+                        ("Rechazar", CallbackChangeReject + change.Id.ToString("N")),
                     ]);
                 }
 
@@ -271,13 +351,18 @@ namespace Server.Services.Agents
                 .Select(g => new { ProjectId = g.Key, Count = g.Count() })
                 .ToListAsync(ct);
 
+            // El agente ve la programacion, la cola y los ajustes de cada skill para poder
+            // tenerlos en cuenta y proponer cambios.
+            var states = await AgentChanges.BuildStatesAsync(db, ids, ct);
+
             return assigned
                 .Select(a =>
                 {
                     var p = projects.First(x => x.Id == a.ProjectId);
                     return new SkillView(a.ProjectId, p.Name, p.SkillDescription,
                         variables.Where(v => v.ProjectId == a.ProjectId).Select(v => v.Key).ToList(),
-                        a.MaxRunsPerDay, used.FirstOrDefault(u => u.ProjectId == a.ProjectId)?.Count ?? 0);
+                        a.MaxRunsPerDay, used.FirstOrDefault(u => u.ProjectId == a.ProjectId)?.Count ?? 0,
+                        states.GetValueOrDefault(a.ProjectId));
                 })
                 .OrderBy(s => s.Name)
                 .ToList();
@@ -449,6 +534,17 @@ namespace Server.Services.Agents
         }
 
         public static string Short(string text, int max) => text.Length <= max ? text : text[..max] + "...";
+
+        /// <summary>Lee un callback de confirmacion de cambio ("ag:cy:{id}" / "ag:cn:{id}").</summary>
+        public static bool TryParseChangeCallback(string? data, out Guid changeId, out bool approved)
+        {
+            changeId = Guid.Empty;
+            approved = false;
+            if (string.IsNullOrWhiteSpace(data)) return false;
+            if (data.StartsWith(CallbackChangeApprove, StringComparison.Ordinal)) approved = true;
+            else if (!data.StartsWith(CallbackChangeReject, StringComparison.Ordinal)) return false;
+            return Guid.TryParse(data[CallbackChangeApprove.Length..], out changeId);
+        }
 
         /// <summary>Lee un callback de aprobacion ("ag:ok:{id}" / "ag:no:{id}").</summary>
         public static bool TryParseCallback(string? data, out Guid runId, out bool approved)

@@ -429,7 +429,10 @@ public record UpdateProjectModuleRequest(string? StepName, string? Configuration
     public record AgentMessageResponse(Guid Id, string Role, string Content, DateTime CreatedAt);
     public record AgentRunResponse(Guid Id, Guid ProjectId, string ProjectName, string Status, string? Prompt,
         string? Reason, string? Error, Guid? ExecutionId, DateTime CreatedAt, DateTime? FinishedAt);
-    public record AgentActivityResponse(List<AgentMessageResponse> Messages, List<AgentRunResponse> Runs);
+    public record AgentChangeResponse(Guid Id, Guid ProjectId, string ProjectName, string Type, string Summary,
+        string? Reason, string Status, string? Error, DateTime CreatedAt, DateTime? ResolvedAt);
+    public record AgentActivityResponse(List<AgentMessageResponse> Messages, List<AgentRunResponse> Runs,
+        List<AgentChangeResponse>? Changes = null);
     public record AgentChatRequest(string Message);
     public record AgentChatResponse(string Reply);
     public record AgentApprovalRequest(bool Approved);

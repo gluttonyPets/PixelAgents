@@ -201,6 +201,65 @@ public class AgentRuntimeTests
     }
 
     [Fact]
+    public async Task CambioEnLaCola_SeProponeConBotonesYSeAplicaAlConfirmar()
+    {
+        var reply = """{"reply":"Propongo un tema","actions":[],"changes":[{"type":"planned_add","project_id":"{SKILL}","content":"Post de invierno","reason":"la cola esta vacia"}]}""";
+        var env = await BuildAsync(nameof(CambioEnLaCola_SeProponeConBotonesYSeAplicaAlConfirmar), false, null, reply);
+
+        await env.Runtime.WakeAsync(Tenant, env.AgentId);
+
+        Guid changeId;
+        await using (var db = CreateDb(env.DbName))
+        {
+            var change = await db.AgentChanges.SingleAsync();
+            Assert.Equal(AgentChangeStatus.Pending, change.Status);
+            Assert.Contains("Post de invierno", change.Summary);
+            Assert.False(await db.PlannedPrompts.AnyAsync()); // nada se aplica sin confirmar
+            changeId = change.Id;
+        }
+        Assert.Contains(env.Telegram.Bodies, b => b.Contains(AgentRuntime.CallbackChangeApprove + changeId.ToString("N")));
+        // El agente vio el estado de la skill (sin programacion, cola vacia).
+        Assert.Contains("programacion: ninguna", (string)env.Provider.Calls[0].Configuration["systemPrompt"]);
+
+        Assert.Contains("Hecho", await env.Runtime.ResolveChangeAsync(Tenant, changeId, approved: true));
+        await using (var db = CreateDb(env.DbName))
+        {
+            Assert.Equal(AgentChangeStatus.Applied, (await db.AgentChanges.SingleAsync()).Status);
+            Assert.Equal("Post de invierno", (await db.PlannedPrompts.SingleAsync()).Content);
+        }
+        Assert.Contains("ya estaba resuelto", await env.Runtime.ResolveChangeAsync(Tenant, changeId, approved: true));
+    }
+
+    [Fact]
+    public async Task Ajustes_AlDespertarNoSeProponen()
+    {
+        var reply = """{"reply":"","actions":[],"changes":[{"type":"settings_update","project_id":"{SKILL}","name":"Otro nombre"}]}""";
+        var env = await BuildAsync(nameof(Ajustes_AlDespertarNoSeProponen), false, null, reply);
+
+        var text = await env.Runtime.WakeAsync(Tenant, env.AgentId);
+
+        Assert.Contains("solo se cambian si te lo pide", text);
+        await using var db = CreateDb(env.DbName);
+        Assert.False(await db.AgentChanges.AnyAsync());
+    }
+
+    [Fact]
+    public async Task CambioRechazado_NoSeAplica()
+    {
+        var reply = """{"reply":"","actions":[],"changes":[{"type":"settings_update","project_id":"{SKILL}","name":"Otro nombre"}]}""";
+        var env = await BuildAsync(nameof(CambioRechazado_NoSeAplica), false, null, reply);
+
+        await env.Runtime.HandleUserMessageAsync(Tenant, env.AgentId, "Renombra el pipeline");
+        Guid id;
+        await using (var db = CreateDb(env.DbName)) id = (await db.AgentChanges.SingleAsync()).Id;
+
+        await env.Runtime.ResolveChangeAsync(Tenant, id, approved: false);
+        await using var check = CreateDb(env.DbName);
+        Assert.Equal(AgentChangeStatus.Rejected, (await check.AgentChanges.SingleAsync()).Status);
+        Assert.Equal("Post diario", (await check.Projects.SingleAsync()).Name);
+    }
+
+    [Fact]
     public async Task Mensaje_PuedeAjustarLasTareas_PeroUnDespertarNo()
     {
         var update = """{"reply":"Hecho","actions":[],"tasks_update":"Publicar dos veces al dia"}""";

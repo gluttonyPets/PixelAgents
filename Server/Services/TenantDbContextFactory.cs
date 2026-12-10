@@ -533,6 +533,21 @@ namespace Server.Services
                 )", log);
             RunSafe(ctx, @"CREATE INDEX IF NOT EXISTS ""IX_AgentMessages_AgentId_CreatedAt"" ON ""AgentMessages"" (""AgentId"", ""CreatedAt"")", log);
             RunSafe(ctx, @"
+                CREATE TABLE IF NOT EXISTS ""AgentChanges"" (
+                    ""Id"" uuid NOT NULL PRIMARY KEY,
+                    ""AgentId"" uuid NOT NULL,
+                    ""ProjectId"" uuid NOT NULL,
+                    ""Type"" varchar(50) NOT NULL,
+                    ""PayloadJson"" text NOT NULL,
+                    ""Summary"" text NOT NULL,
+                    ""Reason"" text,
+                    ""Status"" varchar(50) NOT NULL,
+                    ""Error"" text,
+                    ""CreatedAt"" timestamp with time zone NOT NULL,
+                    ""ResolvedAt"" timestamp with time zone
+                )", log);
+            RunSafe(ctx, @"CREATE INDEX IF NOT EXISTS ""IX_AgentChanges_AgentId_CreatedAt"" ON ""AgentChanges"" (""AgentId"", ""CreatedAt"")", log);
+            RunSafe(ctx, @"
                 CREATE TABLE IF NOT EXISTS ""TenantSettings"" (
                     ""Key"" varchar(200) NOT NULL PRIMARY KEY,
                     ""Value"" text,

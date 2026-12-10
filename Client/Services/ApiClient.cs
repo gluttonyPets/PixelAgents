@@ -979,6 +979,9 @@ public class ApiClient
     public Task<(string? Reply, string? Error)> ResolveAgentRunAsync(Guid agentId, Guid runId, bool approved) =>
         AgentReplyAsync($"/api/agents/{agentId}/runs/{runId}/approval", new AgentApprovalRequest(approved));
 
+    public Task<(string? Reply, string? Error)> ResolveAgentChangeAsync(Guid agentId, Guid changeId, bool approved) =>
+        AgentReplyAsync($"/api/agents/{agentId}/changes/{changeId}/approval", new AgentApprovalRequest(approved));
+
     private async Task<(string? Reply, string? Error)> AgentReplyAsync(string url, object? body)
     {
         var resp = await SendAsync(HttpMethod.Post, url, body);

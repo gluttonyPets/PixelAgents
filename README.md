@@ -51,8 +51,9 @@ Entidades funcionales principales:
 - `ExecutionFile`: archivo producido o asociado a un paso.
 - `ExecutionLog`: logs persistidos y emitidos por SignalR.
 - `ProjectSchedule`: ejecuciones programadas con Cronos.
-- `Agent`, `AgentSkill`, `AgentSkillRun` y `AgentMessage`: agentes que usan pipelines
-  como skills, se despiertan por cron y hablan por Telegram (ver `docs/AGENTES.md`).
+- `Agent`, `AgentSkill`, `AgentSkillRun`, `AgentMessage` y `AgentChange`: agentes que
+  usan pipelines como skills, se despiertan por cron, hablan por Telegram y proponen
+  cambios de programacion, cola y ajustes (ver `docs/AGENTES.md`).
 - `Rule`: reglas obligatorias inyectadas en ejecuciones.
 - `TelegramCorrelation` y `WhatsAppCorrelation`: correlacion de respuestas
   externas para reanudar interacciones pausadas.
@@ -125,7 +126,9 @@ Rutas actuales:
 - `/agentes` y `/agentes/{AgentId:guid}`: agentes. Cada uno tiene indicaciones (rol,
   tareas, responsabilidades) y skills, que son pipelines con un maximo de usos al dia y
   una descripcion generada por un modelo barato. Tambien tiene un bot de Telegram propio
-  y un cron para despertarse a trabajar. Ver `docs/AGENTES.md`.
+  y un cron para despertarse a trabajar. Puede proponer cambios en la programacion, la
+  cola de planificaciones y los ajustes de sus skills, que siempre se confirman; la
+  estructura del pipeline no la toca. Ver `docs/AGENTES.md`.
 - `/projects`: listado de proyectos y pipelines. Cada proyecto es una agrupacion
   plegable (titulo, descripcion y sus pipelines dentro) a la que se pueden anadir
   pipelines nuevos o ya existentes; los que no pertenecen a ninguno se listan al

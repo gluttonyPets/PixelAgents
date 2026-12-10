@@ -34,9 +34,12 @@ namespace Server.Endpoints
                 }).ToListAsync();
                 var pending = await db.AgentSkillRuns.Where(r => r.Status == AgentRunStatus.PendingApproval)
                     .GroupBy(r => r.AgentId).Select(x => new { x.Key, Count = x.Count() }).ToListAsync();
+                var pendingChanges = await db.AgentChanges.Where(c => c.Status == AgentChangeStatus.Pending)
+                    .GroupBy(c => c.AgentId).Select(x => new { x.Key, Count = x.Count() }).ToListAsync();
                 return Results.Ok(agents.Select(a => new AgentSummaryResponse(a.Id, a.Name, a.Role, a.IsEnabled, a.WakeEnabled,
                     a.WakeCron, a.TimeZone, a.NextWakeAt, a.LastWakeAt, a.SkillCount, a.HasTelegram, a.RequireApproval,
-                    pending.FirstOrDefault(p => p.Key == a.Id)?.Count ?? 0, a.UpdatedAt)).ToList());
+                    (pending.FirstOrDefault(p => p.Key == a.Id)?.Count ?? 0)
+                    + (pendingChanges.FirstOrDefault(p => p.Key == a.Id)?.Count ?? 0), a.UpdatedAt)).ToList());
             });
 
             g.MapGet("/agents/{id:guid}", async (Guid id, HttpContext ctx, UserManager<ApplicationUser> um, ITenantDbContextFactory f) =>
@@ -91,6 +94,7 @@ namespace Server.Endpoints
                 // Mensajes y usos no tienen FK (son historico): se borran a mano.
                 await db.AgentMessages.Where(m => m.AgentId == id).ExecuteDeleteAsync();
                 await db.AgentSkillRuns.Where(r => r.AgentId == id).ExecuteDeleteAsync();
+                await db.AgentChanges.Where(c => c.AgentId == id).ExecuteDeleteAsync();
                 db.Agents.Remove(agent);
                 await db.SaveChangesAsync();
                 bots.Invalidate();
@@ -171,7 +175,15 @@ namespace Server.Endpoints
                         p != null ? p.Name : "(pipeline borrado)", x.r.Status, x.r.Prompt, x.r.Reason, x.r.Error,
                         x.r.ExecutionId, x.r.CreatedAt, x.r.FinishedAt))
                     .ToListAsync();
-                return Results.Ok(new AgentActivityResponse(messages, runs.OrderByDescending(r => r.CreatedAt).ToList()));
+                var changes = await db.AgentChanges.Where(c => c.AgentId == id)
+                    .OrderByDescending(c => c.CreatedAt).Take(ActivityRuns)
+                    .GroupJoin(db.Projects, c => c.ProjectId, p => p.Id, (c, ps) => new { c, ps })
+                    .SelectMany(x => x.ps.DefaultIfEmpty(), (x, p) => new AgentChangeResponse(x.c.Id, x.c.ProjectId,
+                        p != null ? p.Name : "(pipeline borrado)", x.c.Type, x.c.Summary, x.c.Reason, x.c.Status,
+                        x.c.Error, x.c.CreatedAt, x.c.ResolvedAt))
+                    .ToListAsync();
+                return Results.Ok(new AgentActivityResponse(messages, runs.OrderByDescending(r => r.CreatedAt).ToList(),
+                    changes.OrderByDescending(c => c.CreatedAt).ToList()));
             });
 
             g.MapPost("/agents/{id:guid}/chat", async (Guid id, AgentChatRequest req, HttpContext ctx,
@@ -205,6 +217,17 @@ namespace Server.Endpoints
                 await using (var db = f.Create(tenant))
                     if (!await db.AgentSkillRuns.AnyAsync(r => r.Id == runId && r.AgentId == id)) return Results.NotFound();
                 var result = await runtime.ResolveApprovalAsync(tenant, runId, req.Approved);
+                return Results.Ok(new AgentChatResponse(result));
+            });
+
+            g.MapPost("/agents/{id:guid}/changes/{changeId:guid}/approval", async (Guid id, Guid changeId, AgentApprovalRequest req,
+                HttpContext ctx, UserManager<ApplicationUser> um, ITenantDbContextFactory f, AgentRuntime runtime) =>
+            {
+                var tenant = await TenantAsync(ctx, um);
+                if (tenant is null) return Results.Unauthorized();
+                await using (var db = f.Create(tenant))
+                    if (!await db.AgentChanges.AnyAsync(c => c.Id == changeId && c.AgentId == id)) return Results.NotFound();
+                var result = await runtime.ResolveChangeAsync(tenant, changeId, req.Approved);
                 return Results.Ok(new AgentChatResponse(result));
             });
 
