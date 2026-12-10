@@ -165,6 +165,18 @@ public static class ModelCatalog
         new("search-analytics", "Search Analytics", "SearchConsole", ["SearchConsole"],
             ["seo","analytics"], null),
 
+        // ─── Amazon Seller (SP-API): cada operacion es un "modelo" (sin tarifa por llamada) ───
+        new("amazon-orders",          "Pedidos",               "AmazonSeller", ["AmazonSeller"], ["ecommerce","sales"], null),
+        new("amazon-inventory",       "Inventario FBA",        "AmazonSeller", ["AmazonSeller"], ["ecommerce","inventory"], null),
+        new("amazon-catalog",         "Catalogo",              "AmazonSeller", ["AmazonSeller"], ["ecommerce","catalog"], null),
+        new("amazon-offers",          "Ofertas y Buy Box",     "AmazonSeller", ["AmazonSeller"], ["ecommerce","pricing"], null),
+        new("amazon-listings",        "Mis listings",          "AmazonSeller", ["AmazonSeller"], ["ecommerce","catalog"], null),
+        new("amazon-fees",            "Estimacion de tarifas", "AmazonSeller", ["AmazonSeller"], ["ecommerce","pricing"], null),
+        new("amazon-finances",        "Finanzas",              "AmazonSeller", ["AmazonSeller"], ["ecommerce","finance"], null),
+        new("amazon-reports",         "Informes",              "AmazonSeller", ["AmazonSeller"], ["ecommerce","analytics"], null),
+        new("amazon-listing-update",  "Actualizar listing",    "AmazonSeller", ["AmazonSeller"], ["ecommerce","write"], null),
+        new("amazon-review-request",  "Solicitar resena",      "AmazonSeller", ["AmazonSeller"], ["ecommerce","write"], null),
+
         // ─── Anthropic: Text ───
         new("claude-opus-4-6",             "Claude Opus 4.6",   "Anthropic", ["Text"],
             ["text","vision","streaming"], 200_000),

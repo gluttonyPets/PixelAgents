@@ -309,6 +309,14 @@ public static class ModulePortRegistry
                 ports.Add(new("output_text", "Datos", PortDataType.Text, isInput: false));
                 break;
 
+            case AmazonSellerConfig.ModuleType:
+                // Fuente de datos de la SP-API. La entrada es opcional: segun la operacion
+                // aporta ASINs, SKUs, IDs de pedido, palabras clave o el JSON de cambios de
+                // un listing. Sin ella conectada el nodo arranca solo.
+                ports.Add(new("input_data", "Entrada", PortDataType.Text, isInput: true, isRequired: false, allowMultiple: true));
+                ports.Add(new("output_text", "Datos", PortDataType.Text, isInput: false));
+                break;
+
             case "Start":
                 ports.Add(new("output_prompt", "Prompt", PortDataType.Text, isInput: false));
                 break;
@@ -359,6 +367,7 @@ public static class ModulePortRegistry
         "Scene" => "bi-layers",
         "StaticText" => "bi-fonts",
         "SearchConsole" => "bi-graph-up",
+        AmazonSellerConfig.ModuleType => "bi-amazon",
         "Start" => "bi-play-circle",
         "SubProject" => "bi-diagram-2",
         _ => "bi-gear"
@@ -397,6 +406,7 @@ public static class ModulePortRegistry
         "Scene" => "#ff7043",
         "StaticText" => "#5c6bc0",
         "SearchConsole" => "#4285f4",
+        AmazonSellerConfig.ModuleType => "#ff9900",
         "Start" => "#43a047",
         "SubProject" => "#3f51b5",
         _ => "#888"

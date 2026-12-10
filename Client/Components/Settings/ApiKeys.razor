@@ -170,16 +170,17 @@ else
                             <option value="xAI">xAI (Grok)</option>
                             <option value="SearchConsole">Google Search Console</option>
                             <option value="GoogleDrive">Google Drive (triggers)</option>
+                            <option value="AmazonSeller">Amazon Seller (SP-API)</option>
                         </select>
                     </div>
                 </div>
-                @if (IsServiceAccount(_provider))
+                @if (IsJsonCredential(_provider))
                 {
                     <div class="form-group">
-                        <label>JSON de la cuenta de servicio</label>
+                        <label>@JsonCredentialLabel(_provider)</label>
                         <textarea @bind="_key" rows="6" spellcheck="false" autocomplete="off"
-                                  placeholder='{ "type": "service_account", "client_email": "...", "private_key": "..." }'></textarea>
-                        <span class="text-sm text-muted">@ServiceAccountHelp(_provider)</span>
+                                  placeholder="@JsonCredentialPlaceholder(_provider)"></textarea>
+                        <span class="text-sm text-muted">@JsonCredentialHelp(_provider)</span>
                     </div>
                 }
                 else
@@ -236,13 +237,14 @@ else
                             <option value="xAI">xAI (Grok)</option>
                             <option value="SearchConsole">Google Search Console</option>
                             <option value="GoogleDrive">Google Drive (triggers)</option>
+                            <option value="AmazonSeller">Amazon Seller (SP-API)</option>
                         </select>
                     </div>
                 </div>
-                @if (IsServiceAccount(_editProvider))
+                @if (IsJsonCredential(_editProvider))
                 {
                     <div class="form-group">
-                        <label>Nuevo JSON de la cuenta de servicio <span class="text-muted" style="font-weight:400;">(opcional — deja vacío para conservar el actual)</span></label>
+                        <label>Nuevo @JsonCredentialLabel(_editProvider) <span class="text-muted" style="font-weight:400;">(opcional — deja vacío para conservar el actual)</span></label>
                         <textarea @bind="_editKey" rows="6" spellcheck="false" autocomplete="off"
                                   placeholder="(vacío = no cambiar)"></textarea>
                     </div>
@@ -307,6 +309,49 @@ else
     // Proveedores cuya "API key" es el JSON de una cuenta de servicio de Google Cloud.
     private static bool IsServiceAccount(string provider) => provider is "SearchConsole" or "GoogleDrive";
 
+    // Proveedores cuya credencial es un JSON (cuenta de servicio de Google o app de la SP-API de Amazon).
+    private static bool IsJsonCredential(string provider) => IsServiceAccount(provider) || provider == "AmazonSeller";
+
+    private static string JsonCredentialLabel(string provider) => provider == "AmazonSeller"
+        ? "JSON de la app de Amazon (SP-API)"
+        : "JSON de la cuenta de servicio";
+
+    private static string JsonCredentialPlaceholder(string provider) => provider == "AmazonSeller"
+        ? "{ \"clientId\": \"amzn1.application-oa2-client...\", \"clientSecret\": \"...\", \"refreshToken\": \"Atzr|...\", \"sellerId\": \"A1B2C3...\" }"
+        : "{ \"type\": \"service_account\", \"client_email\": \"...\", \"private_key\": \"...\" }";
+
+    private static string JsonCredentialHelp(string provider) => provider == "AmazonSeller"
+        ? "En Seller Central > Apps y servicios > Desarrollar apps: registra una app privada (desarrollador propio), " +
+          "copia el Client ID y el Client Secret de Login with Amazon y pulsa \"Autorizar\" para obtener el refresh token. " +
+          "El sellerId (Configuracion > Informacion de la cuenta > Tu token de vendedor) solo hace falta para listings y SKUs. " +
+          "La app necesita los roles de las APIs que uses (pedidos, inventario, precios, finanzas, informes...)."
+        : ServiceAccountHelp(provider);
+
+    private static string? ValidateJsonCredential(string provider, string? json) => provider == "AmazonSeller"
+        ? ValidateAmazonJson(json)
+        : ValidateServiceAccountJson(json);
+
+    private static string? ValidateAmazonJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return "Pega el JSON con clientId, clientSecret y refreshToken.";
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != System.Text.Json.JsonValueKind.Object)
+                return "El JSON debe ser un objeto con clientId, clientSecret y refreshToken.";
+            var names = root.EnumerateObject().Select(p => p.Name.Replace("_", "").ToLowerInvariant()).ToHashSet();
+            var missing = new[] { "clientId", "clientSecret", "refreshToken" }
+                .Where(k => !names.Contains(k.ToLowerInvariant())).ToList();
+            if (missing.Count > 0) return "Faltan campos en el JSON: " + string.Join(", ", missing) + ".";
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return "El texto no es un JSON valido.";
+        }
+        return null;
+    }
+
     private static string ServiceAccountHelp(string provider) => provider == "GoogleDrive"
         ? "En Google Cloud: habilita la \"Google Drive API\", crea una cuenta de servicio y descarga una clave " +
           "JSON. Despues comparte la carpeta de Drive que quieras vigilar con el email de la cuenta " +
@@ -337,7 +382,7 @@ else
 
     private async Task Create()
     {
-        if (IsServiceAccount(_provider) && ValidateServiceAccountJson(_key) is { } jsonError)
+        if (IsJsonCredential(_provider) && ValidateJsonCredential(_provider, _key) is { } jsonError)
         {
             _error = jsonError;
             return;
@@ -399,8 +444,8 @@ else
             return;
         }
 
-        if (IsServiceAccount(_editProvider) && !string.IsNullOrWhiteSpace(_editKey)
-            && ValidateServiceAccountJson(_editKey) is { } jsonError)
+        if (IsJsonCredential(_editProvider) && !string.IsNullOrWhiteSpace(_editKey)
+            && ValidateJsonCredential(_editProvider, _editKey) is { } jsonError)
         {
             _editError = jsonError;
             return;
@@ -443,6 +488,7 @@ else
         "xAI"        => ("", "badge-xai"),
         "SearchConsole" => ("", "badge-google"),
         "GoogleDrive" => ("", "badge-google"),
+        "AmazonSeller" => ("", "badge-amazon"),
         _            => ("", "badge-info")
     };
 

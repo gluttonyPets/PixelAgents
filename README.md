@@ -489,6 +489,10 @@ Handlers actuales:
   en el inspector (config `provider`) y el nodo del grafo muestra su logotipo.
 - `SearchConsole`: descarga datos de Search Analytics de Google Search Console
   (clics, impresiones, CTR y posicion) con los parametros del modulo.
+- `AmazonSeller`: consulta o actualiza una cuenta de vendedor de Amazon con la
+  Selling Partner API. La operacion es el "modelo" del modulo: pedidos,
+  inventario FBA, catalogo, ofertas y Buy Box, listings, tarifas, finanzas,
+  informes, actualizar un listing y solicitar resenas.
 
 Modulos de sistema creados por defecto en `SystemModuleCatalog`:
 
@@ -954,6 +958,15 @@ guardado como API key del proveedor `SearchConsole`). Lo usa el modulo
 propiedades a las que tiene acceso la cuenta. Detalle de parametros y
 configuracion en `docs/architecture.md`.
 
+### Amazon Seller (SP-API)
+
+`AmazonSellerService` llama a la Selling Partner API con el access token de
+Login with Amazon que obtiene del refresh token (JSON guardado como API key del
+proveedor `AmazonSeller`). Lo usa el modulo `AmazonSeller`;
+`GET /api/amazon-seller/marketplaces?apiKeyId=...&region=eu` lista los
+marketplaces de la cuenta y sirve para probar la credencial. Operaciones,
+parametros y credencial en `docs/architecture.md`.
+
 ### Buffer, Instagram Y TikTok
 
 El archivo `Server/Services/Instagram/MetricoolService.cs` contiene clases
@@ -996,6 +1009,7 @@ webhook. `TelegramUpdateHandler` procesa updates y
 |   |-- Services/
 |   |   |-- Ai/
 |   |   |   `-- Handlers/
+|   |   |-- AmazonSeller/
 |   |   |-- Canva/
 |   |   |-- Instagram/
 |   |   |-- GoogleDrive/

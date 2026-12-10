@@ -385,6 +385,7 @@ public record ShopifyBlogDto(string Id, string Title, string? Handle);
 
 // ── Google Search Console: propiedades visibles para la cuenta de servicio ──
 public record SearchConsoleSiteDto(string SiteUrl, string PermissionLevel);
+public record AmazonMarketplaceParticipationDto(string MarketplaceId, string Name, string CountryCode, string Currency, bool IsParticipating);
 
 // ── Asignacion de conexiones a un proyecto ──
 public record ProjectConnectionsDto(Guid? InstagramConnectionId, Guid? TikTokConnectionId,

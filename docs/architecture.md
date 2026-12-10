@@ -485,6 +485,7 @@ export del pipeline, `pipelineEditor.downloadText` guarda el fichero.
 | Publish       | PublishModuleHandler       | Publica contenido en Instagram, TikTok, Pinterest o Threads via Buffer API |
 | ShopifyBlog   | ShopifyBlogModuleHandler   | Publica un articulo de blog en Shopify (titulo, cuerpo, extracto, slug, SEO e imagen destacada via `input_image`, que se sube a Shopify con `stagedUploadsCreate` y requiere el scope `write_files`). El cuerpo acepta HTML con CSS (inline o `<style>`): si el contenido contiene cualquier etiqueta HTML se envia intacto sin escapar; el texto plano se convierte en parrafos. Publica **visible** por defecto (desmarcar "Publicar" en el nodo lo deja como borrador). Devuelve en la salida y en `metadata` la URL del articulo en el admin (`adminUrl`, sirve para borradores) y la URL publica de la tienda (`publicUrl`). Con `mode=update` modifica un articulo existente: la conexion de entrada debe tener un formato con el campo `url` (`ShopifyUpdateFormat`) y el articulo sale de ese campo del JSON de entrada; solo los campos con valor, conserva handle y estado de publicacion, y guarda la version anterior como archivo de la ejecucion |
 | SearchConsole | SearchConsoleModuleHandler | Descarga datos de Search Analytics de Google Search Console (clics, impresiones, CTR, posicion) con los parametros del modulo (ver seccion propia) |
+| AmazonSeller  | AmazonSellerModuleHandler  | Consulta o actualiza la cuenta de Amazon Seller con la Selling Partner API; la operacion es el modelo del modulo (ver seccion propia) |
 
 ### Configuracion de un modulo: crear y editar
 
@@ -563,6 +564,75 @@ consultas con muchas impresiones y posicion 8-20).
 La logica de parametros, fechas, filtros y formato vive en
 `SearchAnalyticsQuery` (sin red) y esta cubierta por
 `Server.Tests/SearchConsole`.
+
+### Modulo Amazon Seller (Selling Partner API)
+
+Un unico tipo de modulo, `AmazonSeller`, con una **operacion por "modelo"**: en
+el asistente se elige el proveedor "Amazon Seller", el tipo y despues la
+operacion como si fuera un modelo. Asi cada operacion tiene su tarjeta sin
+duplicar handler.
+
+| Operacion (modelo) | API | Que hace | Entrada (opcional) |
+|---|---|---|---|
+| `amazon-orders` | Orders v2026-01-01 `searchOrders` | Pedidos con estado, canal FBA/FBM, total y productos | - |
+| `amazon-inventory` | FBA Inventory v1 | Stock por SKU: disponible, entrante, reservado, no vendible | SKUs |
+| `amazon-catalog` | Catalog Items v2022-04-01 | Busqueda por palabras clave o ASIN/EAN/UPC/SKU: titulo, marca, categoria, ranking, imagen | Palabras clave o identificadores |
+| `amazon-offers` | Product Pricing v0 `getItemOffersBatch` | Ofertas, precio mas bajo, Buy Box y si es tuya | ASINs |
+| `amazon-listings` | Listings Items v2021-08-01 `searchListingsItems` | Tus listings: estado, precio, stock FBM, problemas | SKUs |
+| `amazon-fees` | Product Fees v0 `getMyFeesEstimates` | Comision y tarifa FBA a un precio, y lo que queda | ASINs |
+| `amazon-finances` | Finances v2024-06-19 `listTransactions` | Transacciones con totales por tipo (max. 180 dias) | - |
+| `amazon-reports` | Reports v2021-06-30 | Pide el informe, sondea hasta `DONE`, descarga (GZIP) y adjunta el documento | - |
+| `amazon-listing-update` | Listings Items v2021-08-01 `patchListingsItem` | Cambia precio, stock FBM, titulo, bullets, descripcion o terminos de busqueda | JSON de cambios |
+| `amazon-review-request` | Solicitations v1 | Solicita resena y valoracion de los pedidos | IDs de pedido |
+
+- **Credencial**: API key del proveedor `AmazonSeller` con un JSON
+  `{"clientId","clientSecret","refreshToken","sellerId"}` (acepta tambien
+  snake_case). Es una app privada de Seller Central (Apps y servicios >
+  Desarrollar apps) autorizada por el propio vendedor. `sellerId` solo hace falta
+  para Listings y para buscar en el catalogo por SKU. Desde 2023 la SP-API no
+  pide firma AWS: `AmazonSellerService` cambia el refresh token por un access
+  token de LWA (cacheado ~55 min) y lo manda en `x-amz-access-token`. La app
+  necesita los roles de cada API que se use; un 403 lo explica en el error.
+- **Region**: sale del marketplace (`marketplace`, codigo de pais o id; por
+  defecto `ES`). Europa, Norteamerica y Lejano Oriente tienen endpoint propio.
+  `sandbox=true` usa el sandbox de Amazon.
+- **Nodo**: fuente de datos con un puerto de entrada opcional `input_data`. Sin
+  nada conectado arranca solo; conectado, espera y usa el texto recibido segun
+  la operacion: ASINs (se extraen con expresion regular), IDs de pedido
+  (`123-1234567-1234567`), SKUs (uno por linea o JSON), palabras clave (primera
+  linea) o, en "Actualizar listing", un JSON (objeto o lista, tambien dentro de
+  un bloque ```json```) con `sku`, `price`, `quantity`, `title`, `bullets`,
+  `description` y `searchTerms` que manda sobre la configuracion. Asi se
+  encadena Pedidos -> Solicitar resena o Texto (copy) -> Actualizar listing.
+- **Parametros comunes**: `outputFormat` (`table`, `json`, `csv`), `maxResults`
+  (1-1000; por defecto 100, 20 en catalogo/ofertas/tarifas y 200 en informes),
+  `days` o `startDate`/`endDate` (AAAA-MM-DD) para pedidos, finanzas e informes.
+  El resto depende de la operacion (`orderStatuses`, `fulfilledBy`,
+  `identifierType`, `keywords`, `identifiers`, `itemCondition`, `price`,
+  `fulfilledByAmazon`, `reportType`, `reportOptions` clave=valor por linea,
+  `reportTimeout` en minutos, `sku`, `productType`...). Todos admiten
+  `{{variables}}`.
+- **Escritura segura**: las dos operaciones que cambian la cuenta van en modo
+  prueba salvo que se marque `applyChanges`. "Actualizar listing" manda
+  `mode=VALIDATION_PREVIEW` (Amazon valida y devuelve los problemas sin
+  publicar) y "Solicitar resena" solo consulta
+  `getSolicitationActionsForOrder`. Si falta `productType` se lee del listing
+  actual.
+- **Limites de Amazon**: los 429/5xx se reintentan con espera exponencial (o
+  `Retry-After`). `searchOrders` admite muy pocas llamadas, asi que se piden
+  paginas de 100 y como mucho 10 por ejecucion; si quedan resultados se avisa en
+  el log. Las solicitudes de resena se espacian 1 s.
+- **Informes**: la salida lleva las primeras `maxResults` filas como tabla (el
+  de ventas y trafico se resume por ASIN, ordenado por ventas) y el documento
+  completo queda como archivo de la ejecucion. Los informes planos en Latin-1 se
+  detectan y se leen bien.
+
+Codigo en `Server/Services/AmazonSeller/`: `AmazonSellerConfig` (parametros y
+validacion), `AmazonSellerRequests` (rutas y cuerpos), `AmazonSellerParsers`
+(respuestas a filas), `AmazonSellerRunner` (paginacion, sondeo, flujo de cada
+operacion) y `AmazonSellerService` (HTTP, token, reintentos). Cliente en
+`AmazonSellerConfig` y `AmazonSellerConfigEditor`. Tests en
+`Server.Tests/AmazonSeller`.
 
 ### Modulo Imagen: varias imagenes son varias llamadas
 

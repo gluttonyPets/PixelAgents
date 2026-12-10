@@ -1107,6 +1107,18 @@ public class ApiClient
         return (null, await ReadErrorAsync(resp));
     }
 
+    // ── Amazon Seller (SP-API) ──
+
+    public async Task<(List<AmazonMarketplaceParticipationDto>? Marketplaces, string? Error)> GetAmazonMarketplacesAsync(
+        Guid apiKeyId, string region, bool sandbox)
+    {
+        var resp = await SendAsync(HttpMethod.Get,
+            $"/api/amazon-seller/marketplaces?apiKeyId={apiKeyId}&region={Uri.EscapeDataString(region)}&sandbox={(sandbox ? "true" : "false")}");
+        if (resp.IsSuccessStatusCode)
+            return (await resp.Content.ReadFromJsonAsync<List<AmazonMarketplaceParticipationDto>>(), null);
+        return (null, await ReadErrorAsync(resp));
+    }
+
     // ── Tipo de pipeline y trigger ──
 
     public async Task<List<TriggerTypeResponse>> GetTriggerTypesAsync()

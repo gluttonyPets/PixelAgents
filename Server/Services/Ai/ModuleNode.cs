@@ -47,6 +47,9 @@ public class ModuleNode
             or Handlers.SearchConsoleModuleHandler.Type => true,
         // Scene can be a pure source when it has no template-variable ports wired.
         "Scene" => InputPorts.Count == 0,
+        // Amazon Seller es una fuente de datos; si se le conecta una entrada (ASINs,
+        // SKUs, pedidos...) espera a recibirla.
+        Handlers.AmazonSellerModuleHandler.Type => InputPorts.Count == 0,
         _ => false,
     };
 

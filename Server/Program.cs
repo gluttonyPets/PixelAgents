@@ -92,9 +92,11 @@ builder.Services.AddTransient<IModuleHandler, DesignModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, PublishModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, ShopifyBlogModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, SearchConsoleModuleHandler>();
+builder.Services.AddTransient<IModuleHandler, AmazonSellerModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, SubProjectModuleHandler>();
 builder.Services.AddHttpClient<Server.Services.Shopify.ShopifyService>();
 builder.Services.AddHttpClient<Server.Services.SearchConsole.SearchConsoleService>();
+builder.Services.AddHttpClient<Server.Services.AmazonSeller.AmazonSellerService>();
 builder.Services.AddHttpClient<Server.Services.GoogleDrive.GoogleDriveService>();
 builder.Services.AddHttpClient<Server.Services.Telegram.TelegramService>();
 builder.Services.AddHttpClient<Server.Services.Instagram.BufferService>();
@@ -4733,6 +4735,35 @@ app.MapGet("/api/search-console/sites", async (
         return Results.Ok(sites);
     }
     catch (Server.Services.SearchConsole.SearchConsoleException ex)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+}).RequireAuthorization();
+
+// ==================== Amazon Seller (SP-API) ====================
+
+// Marketplaces de la cuenta de una API key "AmazonSeller" (Sellers API). Sirve para
+// comprobar que la credencial funciona y para elegir el marketplace del modulo.
+app.MapGet("/api/amazon-seller/marketplaces", async (
+    Guid apiKeyId, string? region, bool? sandbox, HttpContext ctx, UserManager<ApplicationUser> um,
+    ITenantDbContextFactory factory, Server.Services.AmazonSeller.AmazonSellerService amazon) =>
+{
+    await using var db = await ResolveTenantDb(ctx, um, factory);
+    if (db is null) return Results.Unauthorized();
+
+    var key = await db.ApiKeys.FindAsync(apiKeyId);
+    if (key is null || key.ProviderType != Server.Services.Ai.Handlers.AmazonSellerModuleHandler.Type)
+        return Results.BadRequest(new { error = "La API key no existe o no es de Amazon Seller." });
+
+    var effectiveRegion = string.IsNullOrWhiteSpace(region)
+        ? Server.Services.AmazonSeller.AmazonMarketplaces.Europe
+        : region.Trim().ToLowerInvariant();
+    try
+    {
+        var marketplaces = await amazon.ListMarketplacesAsync(key.EncryptedKey, effectiveRegion, sandbox ?? false, ctx.RequestAborted);
+        return Results.Ok(marketplaces);
+    }
+    catch (Server.Services.AmazonSeller.AmazonSellerException ex)
     {
         return Results.BadRequest(new { error = ex.Message });
     }

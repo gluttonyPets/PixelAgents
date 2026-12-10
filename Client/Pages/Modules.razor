@@ -308,6 +308,10 @@
                 {
                     <span class="text-sm text-muted">Es el JSON de una cuenta de servicio de Google Cloud anadida como usuario de la propiedad en Search Console.</span>
                 }
+                @if (_provider == AmazonSellerConfig.Provider)
+                {
+                    <span class="text-sm text-muted">Es el JSON de tu app de la SP-API (clientId, clientSecret, refreshToken y, para listings, sellerId).</span>
+                }
             </div>
         }
 
@@ -759,6 +763,7 @@ else
         ("Orchestrator","Orquestador",           "bi-diagram-3"),
         ("Coordinator", "Coordinador",           "bi-people"),
         ("SearchConsole", "Search Console",      "bi-graph-up"),
+        ("AmazonSeller", "Amazon Seller",        "bi-amazon"),
     ];
 
     private List<ModuleGroup> GetModuleGroups()
@@ -806,6 +811,7 @@ else
         "xAI"        => "badge-xai",
         "ElevenLabs" => "badge-elevenlabs",
         "SearchConsole" => "badge-google",
+        "AmazonSeller" => "badge-amazon",
         _            => "badge-info"
     };
 
@@ -1085,6 +1091,18 @@ else
         // ─── Google Search Console: datos de la web (no es un modelo de IA ni tiene coste) ───
         new("search-analytics", "Search Analytics", "SearchConsole", ["SearchConsole"], ["seo","analytics"], "Clics, impresiones, CTR y posicion media de la web en Google."),
 
+        // ─── Amazon Seller (SP-API): cada operacion es un "modelo" (API gratuita, sin tarifa) ───
+        new("amazon-orders",         "Pedidos",               "AmazonSeller", ["AmazonSeller"], ["ecommerce","sales"],     "Pedidos de los ultimos dias: estado, canal FBA/FBM, total y productos."),
+        new("amazon-inventory",      "Inventario FBA",        "AmazonSeller", ["AmazonSeller"], ["ecommerce","inventory"], "Stock en almacenes de Amazon por SKU: disponible, entrante, reservado y no vendible."),
+        new("amazon-catalog",        "Catalogo",              "AmazonSeller", ["AmazonSeller"], ["ecommerce","catalog"],   "Busca productos por palabras clave o ASIN/EAN: titulo, marca, categoria y ranking."),
+        new("amazon-offers",         "Ofertas y Buy Box",     "AmazonSeller", ["AmazonSeller"], ["ecommerce","pricing"],   "Competencia por ASIN: ofertas, precio mas bajo y quien tiene la Buy Box."),
+        new("amazon-listings",       "Mis listings",          "AmazonSeller", ["AmazonSeller"], ["ecommerce","catalog"],   "Tus publicaciones: estado, precio, stock FBM y problemas detectados por Amazon."),
+        new("amazon-fees",           "Estimacion de tarifas", "AmazonSeller", ["AmazonSeller"], ["ecommerce","pricing"],   "Comision y tarifa FBA estimadas a un precio: cuanto te queda por unidad."),
+        new("amazon-finances",       "Finanzas",              "AmazonSeller", ["AmazonSeller"], ["ecommerce","finance"],   "Transacciones (ventas, reembolsos, tarifas) con totales por tipo."),
+        new("amazon-reports",        "Informes",              "AmazonSeller", ["AmazonSeller"], ["ecommerce","analytics"], "Pide un informe (ventas y trafico, inventario, devoluciones...) y lo descarga."),
+        new("amazon-listing-update", "Actualizar listing",    "AmazonSeller", ["AmazonSeller"], ["ecommerce","write"],     "Cambia precio, stock, titulo, bullets o descripcion de un SKU. Por defecto solo valida."),
+        new("amazon-review-request", "Solicitar resena",      "AmazonSeller", ["AmazonSeller"], ["ecommerce","write"],     "Pide resena y valoracion de los pedidos entregados. Por defecto solo comprueba."),
+
     ];
 
     // ── Asistente de creacion ──
@@ -1105,6 +1123,7 @@ else
         new("ElevenLabs", "ElevenLabs", "Voces naturales y clonadas"),
         new("Canva", "Canva", "Disenos y plantillas de marca"),
         new("SearchConsole", "Search Console", "Datos SEO de tu web"),
+        new("AmazonSeller", "Amazon Seller", "Pedidos, stock, precios e informes"),
     ];
 
     private static string ProviderLabel(string id) =>
@@ -1127,6 +1146,7 @@ else
         "Coordinator"   => new("Coordinador", "bi-people", "#60a5fa", "Combina varias entradas en una sola salida."),
         "Design"        => new("Diseno", "bi-palette", "#06b6d4", "Crea disenos y rellena plantillas de Canva."),
         "SearchConsole" => new("Search Console", "bi-graph-up", "#4285f4", "Trae clics, impresiones y posicion de tu web."),
+        "AmazonSeller"  => new("Amazon Seller", "bi-amazon", "#ff9900", "Consulta y gestiona tu cuenta de vendedor de Amazon (SP-API)."),
         _               => new(type, "bi-box", "#8b92a8", "Modulo de tipo " + type + "."),
     };
 
@@ -1270,6 +1290,13 @@ else
         "export"           => "Exporta",
         "analytics"        => "Analitica",
         "seo"              => "SEO",
+        "ecommerce"        => "Ecommerce",
+        "sales"            => "Ventas",
+        "inventory"        => "Inventario",
+        "catalog"          => "Catalogo",
+        "pricing"          => "Precios",
+        "finance"          => "Finanzas",
+        "write"            => "Modifica la cuenta",
         "image-to-video"   => "Imagen a video",
         "video-audio"      => "Video con audio",
         _                  => cap,
@@ -1298,6 +1325,7 @@ else
                 "Subtitles"     => "Subtitulos (video)",
                 "Design"        => "Diseno (Canva)",
                 "SearchConsole" => "Datos de busqueda (Search Analytics)",
+                "AmazonSeller"  => "Amazon Seller (SP-API)",
                 "Orchestrator"  => "Orquestador de pipeline",
                 "Coordinator"   => "Coordinador (multi-entrada)",
                 "FileUpload"    => "Archivos",
@@ -1394,6 +1422,11 @@ else
         {
             if (string.IsNullOrWhiteSpace(_apiKeyId)) { _error = "Selecciona la API key de Search Console (cuenta de servicio)"; return; }
             if (string.IsNullOrWhiteSpace(_draft.SearchConsole.SiteUrl)) { _error = "Indica la propiedad de Search Console"; return; }
+        }
+        if (_moduleType == AmazonSellerConfig.ModuleType)
+        {
+            if (string.IsNullOrWhiteSpace(_apiKeyId)) { _error = "Selecciona la API key de Amazon Seller"; return; }
+            if (_draft.AmazonSeller.Validate(_model) is { } amazonError) { _error = amazonError; return; }
         }
 
         _loading = true;

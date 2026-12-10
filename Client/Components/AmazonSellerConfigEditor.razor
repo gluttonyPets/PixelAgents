@@ -1,0 +1,344 @@
+@inject ApiClient Api
+
+@* Formulario del modulo Amazon Seller. Muestra solo los campos de la operacion
+   elegida (el "modelo" del modulo). Se usa al crear el modulo y al editarlo. *@
+
+<div class="form-row">
+    <div class="form-group">
+        <label>Marketplace</label>
+        <select @bind="Config.Marketplace" @bind:after="Changed">
+            @foreach (var (value, label) in AmazonSellerConfig.MarketplaceOptions)
+            {
+                <option value="@value">@label</option>
+            }
+        </select>
+    </div>
+    <div class="form-group">
+        <label>&nbsp;</label>
+        <button type="button" class="btn btn-sm" @onclick="TestConnection"
+                disabled="@(_testing || ApiKeyId is null)"
+                title="@(ApiKeyId is null ? "Selecciona antes la API key" : "Comprobar la credencial y ver los marketplaces de la cuenta")">
+            @(_testing ? "Comprobando..." : "Probar conexion")
+        </button>
+    </div>
+</div>
+@if (_marketplaces is { Count: > 0 })
+{
+    <span class="text-sm text-muted">
+        Conexion correcta. Marketplaces de la cuenta:
+        @string.Join(", ", _marketplaces.Where(m => m.IsParticipating).Select(m => $"{m.Name} ({m.CountryCode})"))
+    </span>
+}
+@if (_testError is not null)
+{
+    <span class="text-sm" style="color:var(--danger, #e53935);">@_testError</span>
+}
+
+@switch (Operation)
+{
+    case AmazonSellerConfig.Orders:
+        <div class="form-group">
+            <label>Estados <span class="text-sm text-muted">(ninguno = todos)</span></label>
+            <div style="display:flex; flex-wrap:wrap; gap:0.35rem 1rem;">
+                @foreach (var (value, label) in AmazonSellerConfig.OrderStatusOptions)
+                {
+                    <label class="form-check">
+                        <input type="checkbox" checked="@Config.OrderStatuses.Contains(value)"
+                               @onchange="e => { Config.ToggleStatus(value, e.Value is true); return Changed(); }" />
+                        @label
+                    </label>
+                }
+            </div>
+        </div>
+        <div class="form-group">
+            <label>Canal</label>
+            <select @bind="Config.FulfilledBy" @bind:after="Changed">
+                @foreach (var (value, label) in AmazonSellerConfig.FulfilledByOptions)
+                {
+                    <option value="@value">@label</option>
+                }
+            </select>
+        </div>
+        @PeriodFields(7)
+        break;
+
+    case AmazonSellerConfig.Finances:
+        @PeriodFields(30)
+        <span class="text-sm text-muted">Amazon admite como mucho 180 dias por consulta.</span>
+        break;
+
+    case AmazonSellerConfig.Inventory:
+    case AmazonSellerConfig.Listings:
+        <div class="form-group">
+            <label>SKUs <span class="text-sm text-muted">(opcional, uno por linea; vacio = todos)</span></label>
+            <textarea @bind="Config.Identifiers" @bind:after="Changed" rows="3" placeholder="@SkusPlaceholder"></textarea>
+            <span class="text-sm text-muted">Si conectas un modulo delante, tambien se usan los SKUs que envie.</span>
+        </div>
+        @if (Operation == AmazonSellerConfig.Listings)
+        {
+            <span class="text-sm text-muted">Necesita el <code>sellerId</code> en la API key.</span>
+        }
+        break;
+
+    case AmazonSellerConfig.Catalog:
+        <div class="form-row">
+            <div class="form-group">
+                <label>Buscar por</label>
+                <select @bind="Config.IdentifierType" @bind:after="Changed">
+                    @foreach (var (value, label) in AmazonSellerConfig.IdentifierTypeOptions)
+                    {
+                        <option value="@value">@label</option>
+                    }
+                </select>
+            </div>
+        </div>
+        @if (Config.IdentifierType == "KEYWORDS")
+        {
+            <div class="form-group">
+                <label>Palabras clave <span class="text-sm text-muted">(vacio = la primera linea de la entrada)</span></label>
+                <input type="text" @bind="Config.Keywords" @bind:after="Changed" placeholder="botella termica acero {{tematica}}" />
+            </div>
+        }
+        else
+        {
+            <div class="form-group">
+                <label>Identificadores <span class="text-sm text-muted">(uno por linea, hasta 20 por llamada)</span></label>
+                <textarea @bind="Config.Identifiers" @bind:after="Changed" rows="3"></textarea>
+            </div>
+        }
+        break;
+
+    case AmazonSellerConfig.Offers:
+    case AmazonSellerConfig.Fees:
+        <div class="form-group">
+            <label>ASINs <span class="text-sm text-muted">(uno por linea; tambien se extraen del texto de entrada)</span></label>
+            <textarea @bind="Config.Identifiers" @bind:after="Changed" rows="3" placeholder="B0XXXXXXXX"></textarea>
+        </div>
+        @if (Operation == AmazonSellerConfig.Offers)
+        {
+            <div class="form-group">
+                <label>Estado del producto</label>
+                <select @bind="Config.ItemCondition" @bind:after="Changed">
+                    @foreach (var (value, label) in AmazonSellerConfig.ConditionOptions)
+                    {
+                        <option value="@value">@label</option>
+                    }
+                </select>
+            </div>
+        }
+        else
+        {
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Precio de venta (con IVA)</label>
+                    <input type="text" inputmode="decimal" @bind="Config.Price" @bind:after="Changed" placeholder="19.99" />
+                </div>
+                <div class="form-group">
+                    <label>&nbsp;</label>
+                    <label class="form-check">
+                        <input type="checkbox" @bind="Config.FulfilledByAmazon" @bind:after="Changed" />
+                        Enviado por Amazon (FBA)
+                    </label>
+                </div>
+            </div>
+        }
+        break;
+
+    case AmazonSellerConfig.Reports:
+        <div class="form-group">
+            <label>Informe</label>
+            <select @bind="Config.ReportType" @bind:after="Changed">
+                @foreach (var (value, label) in AmazonSellerConfig.ReportTypeOptions)
+                {
+                    <option value="@value">@label</option>
+                }
+                @if (!AmazonSellerConfig.ReportTypeOptions.Any(o => o.Value == Config.ReportType))
+                {
+                    <option value="@Config.ReportType">@Config.ReportType</option>
+                }
+            </select>
+        </div>
+        @PeriodFields(30)
+        <div class="form-row">
+            <div class="form-group">
+                <label>Opciones del informe <span class="text-sm text-muted">(clave=valor por linea)</span></label>
+                <textarea @bind="Config.ReportOptions" @bind:after="Changed" rows="2"
+                          placeholder="@ReportOptionsPlaceholder"></textarea>
+            </div>
+            <div class="form-group">
+                <label>Espera maxima (min)</label>
+                <input type="number" min="1" max="30" @bind="Config.ReportTimeout" @bind:after="Changed" placeholder="10" />
+            </div>
+        </div>
+        <span class="text-sm text-muted">
+            El informe completo se guarda como archivo de la ejecucion; por la salida van las primeras filas
+            (las del limite de resultados).
+        </span>
+        break;
+
+    case AmazonSellerConfig.ListingUpdate:
+        <div class="form-row">
+            <div class="form-group">
+                <label>SKU</label>
+                <input type="text" @bind="Config.Sku" @bind:after="Changed" placeholder="MI-SKU-001" />
+            </div>
+            <div class="form-group">
+                <label>Tipo de producto <span class="text-sm text-muted">(vacio = el actual)</span></label>
+                <input type="text" @bind="Config.ProductType" @bind:after="Changed" placeholder="BOTTLE" />
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Precio (con IVA)</label>
+                <input type="text" inputmode="decimal" @bind="Config.Price" @bind:after="Changed" placeholder="Sin cambios" />
+            </div>
+            <div class="form-group">
+                <label>Stock (solo FBM)</label>
+                <input type="number" min="0" @bind="Config.Quantity" @bind:after="Changed" placeholder="Sin cambios" />
+            </div>
+        </div>
+        <div class="form-group">
+            <label>Titulo</label>
+            <input type="text" @bind="Config.Title" @bind:after="Changed" placeholder="Sin cambios" />
+        </div>
+        <div class="form-group">
+            <label>Bullets <span class="text-sm text-muted">(uno por linea, maximo 10)</span></label>
+            <textarea @bind="Config.Bullets" @bind:after="Changed" rows="4" placeholder="Sin cambios"></textarea>
+        </div>
+        <div class="form-group">
+            <label>Descripcion</label>
+            <textarea @bind="Config.Description" @bind:after="Changed" rows="3" placeholder="Sin cambios"></textarea>
+        </div>
+        <div class="form-group">
+            <label>Terminos de busqueda</label>
+            <input type="text" @bind="Config.SearchTerms" @bind:after="Changed" placeholder="Sin cambios" />
+        </div>
+        <span class="text-sm text-muted">
+            Tambien puede llegar por la entrada un JSON (o una lista) con <code>sku</code>, <code>price</code>,
+            <code>quantity</code>, <code>title</code>, <code>bullets</code>, <code>description</code> y
+            <code>searchTerms</code>, por ejemplo el copy que genera un modulo de Texto. Lo que traiga
+            manda sobre estos campos. Necesita el <code>sellerId</code> en la API key.
+        </span>
+        @ApplyField("Publicar los cambios en Amazon", "Sin marcar, Amazon solo valida los cambios (VALIDATION_PREVIEW) y no publica nada.")
+        break;
+
+    case AmazonSellerConfig.ReviewRequest:
+        <div class="form-group">
+            <label>IDs de pedido <span class="text-sm text-muted">(opcional; tambien se extraen del texto de entrada)</span></label>
+            <textarea @bind="Config.Identifiers" @bind:after="Changed" rows="3" placeholder="123-1234567-1234567"></textarea>
+            <span class="text-sm text-muted">
+                Conecta delante un modulo Pedidos (estado "Enviado", 5-30 dias atras) para pedir resena de los
+                pedidos entregados. Amazon solo admite una solicitud por pedido.
+            </span>
+        </div>
+        @ApplyField("Enviar las solicitudes", "Sin marcar, solo se comprueba que pedidos admiten la solicitud.")
+        break;
+}
+
+<div class="form-row">
+    <div class="form-group">
+        <label>Formato de salida</label>
+        <select @bind="Config.OutputFormat" @bind:after="Changed">
+            @foreach (var (value, label) in AmazonSellerConfig.OutputFormatOptions)
+            {
+                <option value="@value">@label</option>
+            }
+        </select>
+    </div>
+    <div class="form-group">
+        <label>Maximo de resultados <span class="text-sm text-muted">(1 - 1000)</span></label>
+        <input type="number" min="1" max="1000" @bind="Config.MaxResults" @bind:after="Changed" placeholder="@DefaultMax" />
+    </div>
+</div>
+<label class="form-check">
+    <input type="checkbox" @bind="Config.Sandbox" @bind:after="Changed" />
+    Usar el sandbox de Amazon (respuestas de prueba, no toca la cuenta real)
+</label>
+
+@code {
+    // Blazor no decodifica entidades HTML en atributos: los saltos de linea van como caracteres reales.
+    private const string SkusPlaceholder = "MI-SKU-001\nMI-SKU-002";
+    private const string ReportOptionsPlaceholder = "dateGranularity=DAY\nasinGranularity=CHILD";
+
+    [Parameter, EditorRequired] public AmazonSellerConfig Config { get; set; } = new();
+
+    /// <summary>Operacion elegida (el "modelo" del modulo, p. ej. "amazon-orders").</summary>
+    [Parameter] public string? Operation { get; set; }
+
+    /// <summary>API key "AmazonSeller" del modulo (para probar la conexion).</summary>
+    [Parameter] public Guid? ApiKeyId { get; set; }
+
+    [Parameter] public EventCallback OnChange { get; set; }
+
+    private List<AmazonMarketplaceParticipationDto>? _marketplaces;
+    private string? _testError;
+    private bool _testing;
+    private Guid? _testedKey;
+
+    private string DefaultMax => Operation switch
+    {
+        AmazonSellerConfig.Catalog or AmazonSellerConfig.Offers or AmazonSellerConfig.Fees => "20",
+        AmazonSellerConfig.Reports => "200",
+        _ => "100",
+    };
+
+    protected override void OnParametersSet()
+    {
+        if (_testedKey != ApiKeyId)
+        {
+            _marketplaces = null;
+            _testError = null;
+        }
+    }
+
+    private RenderFragment PeriodFields(int defaultDays) => __builder =>
+    {
+        <div class="form-row">
+            <div class="form-group">
+                <label>Ultimos dias <span class="text-sm text-muted">(si no hay fechas)</span></label>
+                <input type="number" min="1" max="730" @bind="Config.Days" @bind:after="Changed" placeholder="@defaultDays" />
+            </div>
+            <div class="form-group">
+                <label>Desde <span class="text-sm text-muted">(AAAA-MM-DD, opcional)</span></label>
+                <input type="text" @bind="Config.StartDate" @bind:after="Changed" placeholder="2026-01-01" />
+            </div>
+            <div class="form-group">
+                <label>Hasta</label>
+                <input type="text" @bind="Config.EndDate" @bind:after="Changed" placeholder="Hoy" />
+            </div>
+        </div>
+    };
+
+    private RenderFragment ApplyField(string label, string help) => __builder =>
+    {
+        <div class="form-group" style="margin-top:0.5rem;">
+            <label class="form-check">
+                <input type="checkbox" @bind="Config.ApplyChanges" @bind:after="Changed" />
+                <strong>@label</strong>
+            </label>
+            <span class="text-sm text-muted">@help</span>
+        </div>
+    };
+
+    private async Task TestConnection()
+    {
+        if (ApiKeyId is null) return;
+        _testing = true;
+        _testError = null;
+        try
+        {
+            var (marketplaces, error) = await Api.GetAmazonMarketplacesAsync(
+                ApiKeyId.Value, AmazonSellerConfig.RegionOf(Config.Marketplace), Config.Sandbox);
+            _marketplaces = marketplaces;
+            _testError = error;
+            _testedKey = ApiKeyId;
+        }
+        catch (Exception ex)
+        {
+            _testError = $"Error de conexion: {ex.Message}";
+        }
+        _testing = false;
+    }
+
+    private Task Changed() => OnChange.InvokeAsync();
+}

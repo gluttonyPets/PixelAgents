@@ -204,7 +204,9 @@ hora, lo mismo si se transcribe con Scribe que si se alinea el texto de la voz e
 Canva no tiene entrada: se paga por suscripción, no por llamada. La UI lo muestra
 como "sin coste por uso", que es distinto de un precio que falta. Lo mismo con
 `search-analytics` (proveedor `SearchConsole`): no es un modelo de IA sino la API
-de Google Search Console, que es gratuita.
+de Google Search Console, que es gratuita. Y con las operaciones `amazon-*`
+(proveedor `AmazonSeller`): son llamadas a la Selling Partner API de Amazon, sin
+tarifa por uso.
 
 ---
 
