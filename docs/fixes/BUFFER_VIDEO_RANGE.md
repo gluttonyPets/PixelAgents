@@ -29,8 +29,9 @@ descargan de una vez.
 inline`. La usan el endpoint de ficheros de ejecución y el de ficheros del
 Directorio. HEAD sigue funcionando: devuelve las mismas cabeceras sin cuerpo.
 
-Si aun así falla, revisa que la URL (`BaseUrl`) sea accesible desde internet. Para
-vídeo, lo recomendable es servirla por HTTPS con dominio; ver `docs/BUFFER_SETUP.md`.
+Esto no bastaba: Buffer confirmó después que desde noviembre de 2026 rechaza
+cualquier URL que no esté en el puerto 80 o 443, y la nuestra iba por el 8080. Ver
+`docs/BUFFER_SETUP.md`, sección "Puerto de los ficheros".
 
 ## Verificación
 
