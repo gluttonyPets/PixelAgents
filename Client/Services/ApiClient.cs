@@ -919,6 +919,14 @@ public class ApiClient
         await SendAsync(HttpMethod.Delete, $"/api/social-connections/{id}");
     }
 
+    public async Task<(SocialConnectionStatsResponse? Stats, string? Error)> GetSocialConnectionStatsAsync(Guid id, int days)
+    {
+        var resp = await SendAsync(HttpMethod.Get, $"/api/social-connections/{id}/stats?days={days}");
+        if (resp.IsSuccessStatusCode)
+            return (await resp.Content.ReadFromJsonAsync<SocialConnectionStatsResponse>(), null);
+        return (null, await ReadErrorAsync(resp));
+    }
+
     // ── Agentes ──
 
     public async Task<List<AgentSummaryResponse>> GetAgentsAsync()

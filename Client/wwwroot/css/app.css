@@ -9086,3 +9086,12 @@ td.cell-actions .icon-btn { margin-left: 0.15rem; }
 .messaging-help-steps li { margin-bottom: 0.45rem; }
 .messaging-help-steps ul { margin: 0.25rem 0 0; padding-left: 1.1rem; }
 .messaging-help-steps code { word-break: break-all; }
+
+/* ── Estadisticas (Buffer) ── */
+.stats-toolbar select { min-width: 200px; max-width: 100%; }
+.stats-note { font-size: 0.8rem; margin: -0.4rem 0 1rem; }
+.stats-sortable { cursor: pointer; white-space: nowrap; user-select: none; }
+.stats-sortable.active { color: var(--text); }
+.stats-date { white-space: nowrap; color: var(--text-muted); }
+.stats-text { max-width: 420px; }
+.stats-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }

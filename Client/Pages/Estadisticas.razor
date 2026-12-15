@@ -1,0 +1,258 @@
+@page "/estadisticas"
+@inject ApiClient Api
+
+<div class="page-header">
+    <div class="page-title">
+        <h2>Estadisticas</h2>
+        <p>Rendimiento de lo publicado en tus canales de Buffer: totales del periodo y detalle por post.</p>
+    </div>
+</div>
+
+@if (_loadingConnections)
+{
+    <PageLoader Variant="cards" Rows="6" Stats="4" Label="Cargando conexiones..." />
+}
+else if (_connections.Count == 0)
+{
+    <div class="empty-hero">
+        <div class="empty-hero-icon"><i class="bi bi-graph-up"></i></div>
+        <h3>Sin canales de Buffer</h3>
+        <p>
+            Las estadisticas se leen de las conexiones de redes sociales. Crea una en
+            Configuracion con la API key personal de Buffer y el canal.
+        </p>
+        <div class="empty-hero-actions">
+            <a class="btn btn-primary" href="/configuracion"><i class="bi bi-gear"></i> Ir a configuracion</a>
+        </div>
+    </div>
+}
+else
+{
+    <div class="page-toolbar stats-toolbar">
+        <select @bind="_connectionId" @bind:after="LoadStats" aria-label="Canal">
+            @foreach (var c in _connections)
+            {
+                <option value="@c.Id">@c.Name · @PlatformLabel(c.Platform)@(string.IsNullOrWhiteSpace(c.ChannelName) ? "" : $" ({c.ChannelName})")</option>
+            }
+        </select>
+        <select @bind="_days" @bind:after="LoadStats" aria-label="Periodo">
+            <option value="7">Ultimos 7 dias</option>
+            <option value="30">Ultimos 30 dias</option>
+            <option value="90">Ultimos 90 dias</option>
+            <option value="365">Ultimo año</option>
+        </select>
+        <button class="btn" @onclick="LoadStats" disabled="@_loadingStats"><i class="bi bi-arrow-clockwise"></i> Actualizar</button>
+    </div>
+
+    @if (_loadingStats)
+    {
+        <PageLoader Variant="cards" Rows="6" Stats="4" Label="Consultando Buffer..." />
+    }
+    else if (_error is not null)
+    {
+        <div class="alert alert-error">@_error</div>
+    }
+    else if (_stats is not null)
+    {
+        <div class="stat-row">
+            @foreach (var m in OrderedTotals())
+            {
+                <div class="stat-tile">
+                    <span class="stat-icon @Tone(m.Type)"><i class="bi @Icon(m.Type)"></i></span>
+                    <div><strong>@Format(m)</strong><span>@Label(m.Type, m.Name)</span></div>
+                </div>
+            }
+        </div>
+
+        <p class="text-muted stats-note">
+            Del @_stats.From.ToLocalTime().ToString("dd/MM/yyyy") al @_stats.To.ToLocalTime().ToString("dd/MM/yyyy").
+            @if (_stats.MetricsUpdatedAt is DateTime upd)
+            {
+                <text> Datos de Buffer actualizados el @upd.ToLocalTime().ToString("dd/MM/yyyy HH:mm").</text>
+            }
+            Buffer refresca las metricas una vez al dia y deja de hacerlo a los 30 dias de publicar.
+            Un 0 puede ser un dato que la red no envia.
+        </p>
+        @if (_stats.Truncated)
+        {
+            <div class="alert alert-warning">Se muestran solo los @_stats.Posts.Count posts mas recientes del periodo.</div>
+        }
+
+        @if (_stats.Posts.Count == 0)
+        {
+            <div class="apikeys-empty">
+                <div class="apikeys-empty-icon"><i class="bi bi-inbox"></i></div>
+                <div class="apikeys-empty-title">No hay posts publicados en este periodo</div>
+            </div>
+        }
+        else
+        {
+            var columns = PostColumns();
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Post</th>
+                            @foreach (var col in columns)
+                            {
+                                <th class="stats-sortable @(col == _sortBy ? "active" : "")" @onclick="() => _sortBy = col">
+                                    @Label(col, null) @if (col == _sortBy) { <i class="bi bi-sort-down"></i> }
+                                </th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in SortedPosts())
+                        {
+                            <tr>
+                                <td class="stats-date">@(p.SentAt?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "-")</td>
+                                <td class="stats-text" title="@p.Text">@Truncate(p.Text, 90)</td>
+                                @foreach (var col in columns)
+                                {
+                                    var metric = p.Metrics.FirstOrDefault(m => m.Type == col);
+                                    <td class="stats-num">@(metric is null ? "-" : Format(metric))</td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+}
+
+@code {
+    private List<SocialConnectionResponse> _connections = [];
+    private Guid _connectionId;
+    private int _days = 30;
+    private SocialConnectionStatsResponse? _stats;
+    private string? _error;
+    private string _sortBy = "reactions";
+    private bool _loadingConnections = true;
+    private bool _loadingStats;
+
+    // Orden de importancia para tarjetas y columnas; el resto va detras.
+    private static readonly string[] Priority =
+    [
+        "postCount", "impressions", "reach", "views", "engagementRate", "reactions", "likes",
+        "comments", "shares", "reposts", "saves", "follows", "quotes", "viewers",
+        "totalTimeWatched", "averageTimeWatched", "freeSubscriptions", "paidSubscriptions",
+    ];
+
+    private static readonly Dictionary<string, string> Labels = new()
+    {
+        ["postCount"] = "Posts",
+        ["impressions"] = "Impresiones",
+        ["reach"] = "Alcance",
+        ["views"] = "Visualizaciones",
+        ["engagementRate"] = "Engagement",
+        ["reactions"] = "Reacciones",
+        ["likes"] = "Me gusta",
+        ["comments"] = "Comentarios",
+        ["shares"] = "Compartidos",
+        ["reposts"] = "Reposts",
+        ["saves"] = "Guardados",
+        ["follows"] = "Nuevos seguidores",
+        ["quotes"] = "Citas",
+        ["viewers"] = "Espectadores",
+        ["totalTimeWatched"] = "Tiempo visto (min)",
+        ["averageTimeWatched"] = "Tiempo medio (s)",
+        ["freeSubscriptions"] = "Suscripciones gratis",
+        ["paidSubscriptions"] = "Suscripciones de pago",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        _connections = await Api.GetSocialConnectionsAsync();
+        _loadingConnections = false;
+        if (_connections.Count > 0)
+        {
+            _connectionId = _connections[0].Id;
+            await LoadStats();
+        }
+    }
+
+    private async Task LoadStats()
+    {
+        if (_connectionId == Guid.Empty) return;
+        _loadingStats = true;
+        _error = null;
+        StateHasChanged();
+        try
+        {
+            (_stats, _error) = await Api.GetSocialConnectionStatsAsync(_connectionId, _days);
+            if (_stats is not null && !PostColumns().Contains(_sortBy))
+                _sortBy = PostColumns().FirstOrDefault() ?? "reactions";
+        }
+        catch (Exception ex)
+        {
+            _stats = null;
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingStats = false;
+        }
+    }
+
+    private static int Rank(string type)
+    {
+        var i = Array.IndexOf(Priority, type);
+        return i < 0 ? Priority.Length : i;
+    }
+
+    private IEnumerable<BufferMetricDto> OrderedTotals() =>
+        _stats!.Totals.OrderBy(m => Rank(m.Type));
+
+    /// <summary>Metricas que trae al menos un post, en orden de importancia.</summary>
+    private List<string> PostColumns() =>
+        _stats is null ? [] : _stats.Posts.SelectMany(p => p.Metrics).Select(m => m.Type)
+            .Distinct().OrderBy(Rank).Take(8).ToList();
+
+    private IEnumerable<BufferPostStatsDto> SortedPosts() =>
+        _stats!.Posts.OrderByDescending(p => p.Metrics.FirstOrDefault(m => m.Type == _sortBy)?.Value ?? -1);
+
+    private static string Label(string type, string? name) =>
+        Labels.TryGetValue(type, out var l) ? l : (string.IsNullOrWhiteSpace(name) ? type : name);
+
+    private static string Format(BufferMetricDto m) =>
+        m.Unit == "percentage" ? $"{m.Value:0.##} %" : m.Value.ToString("#,0.##");
+
+    private static string Icon(string type) => type switch
+    {
+        "postCount" => "bi-collection",
+        "impressions" or "views" or "viewers" => "bi-eye",
+        "reach" => "bi-broadcast",
+        "engagementRate" => "bi-lightning-charge",
+        "reactions" or "likes" => "bi-heart",
+        "comments" or "quotes" => "bi-chat",
+        "shares" or "reposts" => "bi-share",
+        "saves" => "bi-bookmark",
+        "follows" or "freeSubscriptions" or "paidSubscriptions" => "bi-person-plus",
+        _ => "bi-bar-chart",
+    };
+
+    private static string Tone(string type) => type switch
+    {
+        "postCount" => "tone-violet",
+        "impressions" or "views" or "reach" or "viewers" => "tone-cyan",
+        "engagementRate" or "reactions" or "likes" => "tone-amber",
+        _ => "tone-green",
+    };
+
+    private static string PlatformLabel(string p) => p switch
+    {
+        "instagram" => "Instagram",
+        "tiktok" => "TikTok",
+        "pinterest" => "Pinterest",
+        "threads" => "Threads",
+        _ => p,
+    };
+
+    private static string Truncate(string text, int max)
+    {
+        var t = (text ?? "").ReplaceLineEndings(" ").Trim();
+        return t.Length <= max ? t : t[..max].TrimEnd() + "…";
+    }
+}

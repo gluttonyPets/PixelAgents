@@ -840,6 +840,8 @@ luego cada proyecto solo asigna cual usar (no se reintroducen por proyecto):
 - Redes sociales (Buffer): `GET|POST /api/social-connections`,
   `PUT|DELETE /api/social-connections/{id}`. Cada conexion guarda token de Buffer
   + canal para una plataforma (`instagram`, `tiktok` o `pinterest`).
+  `GET /api/social-connections/{id}/stats?days=30` devuelve las estadisticas
+  del canal (ver `docs/ESTADISTICAS_BUFFER.md`).
 - Mensajeria (Telegram): `GET|POST /api/messaging-connections`,
   `PUT|DELETE /api/messaging-connections/{id}`. Cada conexion guarda el bot token
   + chat id.
@@ -976,6 +978,10 @@ servicio publica contenido en canales configurados para Instagram/TikTok.
 **IMPORTANTE**: Para que Buffer pueda descargar las imágenes y videos generados,
 debes configurar la variable `PUBLIC_IP` con tu IP pública o dominio accesible
 desde internet. Ver `docs/BUFFER_SETUP.md` para instrucciones detalladas.
+
+`BufferMetricsService` (`Server/Services/Instagram/BufferMetricsService.cs`) lee
+las metricas de los posts publicados en un canal para la pagina **Estadisticas**
+(`/estadisticas`). Ver `docs/ESTADISTICAS_BUFFER.md`.
 
 ### WhatsApp
 

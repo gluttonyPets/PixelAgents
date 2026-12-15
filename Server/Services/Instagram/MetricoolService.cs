@@ -307,7 +307,7 @@ namespace Server.Services.Instagram
             return channels;
         }
 
-        private static string NormalizeApiKey(string apiKey)
+        internal static string NormalizeApiKey(string apiKey)
         {
             var value = apiKey.Trim().Trim('"', '\'');
 

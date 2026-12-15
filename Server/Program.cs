@@ -100,6 +100,7 @@ builder.Services.AddHttpClient<Server.Services.AmazonSeller.AmazonSellerService>
 builder.Services.AddHttpClient<Server.Services.GoogleDrive.GoogleDriveService>();
 builder.Services.AddHttpClient<Server.Services.Telegram.TelegramService>();
 builder.Services.AddHttpClient<Server.Services.Instagram.BufferService>();
+builder.Services.AddHttpClient<Server.Services.Instagram.BufferMetricsService>();
 builder.Services.AddSingleton<Server.Services.Instagram.BufferImagePoolService>();
 builder.Services.AddHttpClient<Server.Services.Canva.CanvaService>();
 builder.Services.AddScoped<Server.Services.Telegram.TelegramUpdateHandler>();
@@ -4473,6 +4474,36 @@ app.MapDelete("/api/social-connections/{id:guid}", async (
     db.SocialConnections.Remove(conn);
     await db.SaveChangesAsync();
     return Results.NoContent();
+}).RequireAuthorization();
+
+// Estadisticas de un canal de Buffer (metricas de los posts publicados).
+// Solo funciona con la API key personal de Buffer; ver docs/ESTADISTICAS_BUFFER.md.
+app.MapGet("/api/social-connections/{id:guid}/stats", async (
+    Guid id, int? days, HttpContext ctx, UserManager<ApplicationUser> um, ITenantDbContextFactory factory,
+    Server.Services.Instagram.BufferMetricsService metrics, CancellationToken ct) =>
+{
+    await using var db = await ResolveTenantDb(ctx, um, factory);
+    if (db is null) return Results.Unauthorized();
+
+    var conn = await db.SocialConnections.FindAsync(id);
+    if (conn is null) return Results.NotFound();
+
+    try
+    {
+        var stats = await metrics.GetChannelStatsAsync(conn.ApiKey, conn.ChannelId, days ?? 30, ct);
+        static List<BufferMetricDto> Map(List<Server.Services.Instagram.BufferMetric> list) =>
+            list.Select(m => new BufferMetricDto(m.Type, m.Name, m.Value, m.Unit)).ToList();
+
+        return Results.Ok(new SocialConnectionStatsResponse(
+            conn.Id, conn.Name, conn.Platform, conn.ChannelName, stats.From, stats.To,
+            Map(stats.Totals),
+            stats.Posts.Select(p => new BufferPostStatsDto(p.Id, p.Text, p.SentAt, Map(p.Metrics), p.MetricsUpdatedAt)).ToList(),
+            stats.MetricsUpdatedAt, stats.Truncated));
+    }
+    catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
 }).RequireAuthorization();
 
 // ==================== Messaging Connections (Mensajeria) ====================

@@ -368,6 +368,14 @@ public record CreateSocialConnectionRequest(string Name, string Platform,
 public record UpdateSocialConnectionRequest(string Name, string Platform,
     string? ApiKey, string ChannelId, string? ChannelName);
 
+// ── Estadisticas de Buffer por conexion ──
+public record BufferMetricDto(string Type, string? Name, double Value, string Unit);
+public record BufferPostStatsDto(string Id, string Text, DateTime? SentAt,
+    List<BufferMetricDto> Metrics, DateTime? MetricsUpdatedAt);
+public record SocialConnectionStatsResponse(Guid ConnectionId, string Name, string Platform,
+    string? ChannelName, DateTime From, DateTime To, List<BufferMetricDto> Totals,
+    List<BufferPostStatsDto> Posts, DateTime? MetricsUpdatedAt, bool Truncated);
+
 // ── Conexiones de mensajeria (Telegram) reutilizables ──
 public record MessagingConnectionResponse(Guid Id, string Name, string Provider,
     string ChatId, DateTime CreatedAt, DateTime UpdatedAt, int ProjectCount);
