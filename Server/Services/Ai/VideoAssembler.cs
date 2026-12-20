@@ -21,7 +21,12 @@ namespace Server.Services.Ai;
 ///
 /// Si llega una VOZ EN OFF (uno o varios audios, en orden) esa es la pista del
 /// video y manda en la duracion: el video se corta donde acaba la voz y, si los
-/// clips se quedan cortos, se congela el ultimo fotograma hasta que termine. Es
+/// clips se quedan cortos, primero se ralentizan todos por igual (hasta
+/// <see cref="MaxSlowdown"/>) y solo lo que aun falte se cubre congelando el
+/// ultimo fotograma. Ralentizar reparte el hueco por todo el video, en vez de
+/// dejar el final quieto, y conserva la sincronia con la voz: la parte i del
+/// orquestador loop sigue cayendo en el tramo i (ver
+/// <see cref="LoopPlanner.BuildWindows"/>, que usa el mismo factor). Es
 /// la diferencia entre entregar 39 s de voz sobre 15 s de imagen (con el final
 /// mudo o la voz cortada) y entregar un video que dura lo que dura la locucion.
 /// El audio propio de los clips se descarta: debajo de una locucion solo estorba.
@@ -34,6 +39,27 @@ public static class VideoAssembler
 
     /// <summary>Fps de salida. Fijarlo evita saltos al pegar clips de ritmos distintos.</summary>
     private const int OutputFps = 24;
+
+    /// <summary>
+    /// Cuanto se pueden ralentizar los clips para cubrir una voz mas larga. Hasta
+    /// x1,5 el movimiento sigue pareciendo natural (camara lenta suave); pasado
+    /// eso se nota, y lo que falte se cubre congelando el ultimo fotograma.
+    /// </summary>
+    public const double MaxSlowdown = 1.5;
+
+    /// <summary>Por debajo de este factor no se ralentiza: es el relleno de los MP3.</summary>
+    private const double MinSlowdown = 1.005;
+
+    /// <summary>
+    /// Factor por el que se alargan los clips para cubrir la voz: 1 si sobran o
+    /// casi cuadran, y como mucho <see cref="MaxSlowdown"/>.
+    /// </summary>
+    public static double SlowdownFor(double? voiceSeconds, double? clipSeconds)
+    {
+        if (voiceSeconds is not double voice || clipSeconds is not double clips || clips <= 0) return 1;
+        var factor = voice / clips;
+        return factor < MinSlowdown ? 1 : Math.Min(factor, MaxSlowdown);
+    }
 
     /// <param name="Note">Lo que el montaje tuvo que hacer para cuadrar el video con
     /// la voz (recortar, congelar el final), para dejarlo dicho en el log.</param>
@@ -100,7 +126,8 @@ public static class VideoAssembler
             var voiceSeconds = await SumDurationsAsync(voicePaths, ct);
             var clipSeconds = await SumDurationsAsync(inputPaths, ct);
             note = DescribeFit(voiceSeconds, clipSeconds);
-            args = BuildFfmpegArgsWithVoice(inputPaths, voicePaths, outputPath, width, height, voiceSeconds);
+            args = BuildFfmpegArgsWithVoice(
+                inputPaths, voicePaths, outputPath, width, height, voiceSeconds, SlowdownFor(voiceSeconds, clipSeconds));
         }
         else
         {
@@ -182,11 +209,21 @@ public static class VideoAssembler
         var clips = clipSeconds.Value.ToString("0.#", CultureInfo.InvariantCulture);
         var gap = Math.Abs(diff).ToString("0.#", CultureInfo.InvariantCulture);
 
-        return Math.Abs(diff) < 0.05
-            ? $"La voz ({voice} s) y los clips ({clips} s) duran lo mismo"
-            : diff > 0
-                ? $"Los clips duran {clips} s y la voz {voice} s: se recortan {gap} s del final del video"
-                : $"Los clips duran {clips} s y la voz {voice} s: se congela el ultimo fotograma {gap} s para no cortar la voz";
+        if (Math.Abs(diff) < 0.05)
+            return $"La voz ({voice} s) y los clips ({clips} s) duran lo mismo";
+        if (diff > 0)
+            return $"Los clips duran {clips} s y la voz {voice} s: se recortan {gap} s del final del video";
+
+        var factor = SlowdownFor(voiceSeconds, clipSeconds);
+        var frozen = voiceSeconds.Value - clipSeconds.Value * factor;
+        var head = $"Los clips duran {clips} s y la voz {voice} s";
+        if (factor <= 1)
+            return $"{head}: se congela el ultimo fotograma {gap} s para no cortar la voz";
+
+        var slow = $"se ralentizan los clips x{factor.ToString("0.00", CultureInfo.InvariantCulture)}";
+        return frozen < 0.05
+            ? $"{head}: {slow} para cubrir la voz"
+            : $"{head}: {slow} y se congela el ultimo fotograma {frozen.ToString("0.#", CultureInfo.InvariantCulture)} s para no cortar la voz";
     }
 
     /// <summary>
@@ -258,7 +295,8 @@ public static class VideoAssembler
 
     /// <summary>
     /// Argumentos del montaje con voz en off. El video se monta igual que sin voz,
-    /// pero despues se alarga congelando el ultimo fotograma (<c>tpad</c>) tanto
+    /// se ralentiza por <paramref name="slowdown"/> (<c>setpts</c>; 1 lo deja igual)
+    /// y despues se alarga congelando el ultimo fotograma (<c>tpad</c>) tanto
     /// como dure la voz y se corta a esa duracion (<c>-t</c>): las dos cosas a la
     /// vez cubren los dos casos, clips mas largos y clips mas cortos que la voz,
     /// sin tener que saber cuanto duran los clips. Las voces se pegan en orden y
@@ -269,7 +307,7 @@ public static class VideoAssembler
     /// </summary>
     public static List<string> BuildFfmpegArgsWithVoice(
         IReadOnlyList<string> clipPaths, IReadOnlyList<string> voicePaths, string outputPath,
-        int width, int height, double? voiceSeconds)
+        int width, int height, double? voiceSeconds, double slowdown = 1)
     {
         var args = new List<string> { "-y" };
 
@@ -296,8 +334,11 @@ public static class VideoAssembler
         if (voiceSeconds is double total)
         {
             filter.Append(CultureInfo.InvariantCulture, $"concat=n={clipPaths.Count}:v=1:a=0[cv];");
+            if (slowdown > 1)
+                filter.Append(CultureInfo.InvariantCulture,
+                    $"[cv]setpts={slowdown.ToString("0.####", CultureInfo.InvariantCulture)}*PTS,fps={OutputFps}[cs];");
             filter.Append(CultureInfo.InvariantCulture,
-                $"[cv]tpad=stop_mode=clone:stop_duration={total.ToString("0.###", CultureInfo.InvariantCulture)}[outv];");
+                $"[{(slowdown > 1 ? "cs" : "cv")}]tpad=stop_mode=clone:stop_duration={total.ToString("0.###", CultureInfo.InvariantCulture)}[outv];");
         }
         else
         {

@@ -130,13 +130,21 @@ public static class LoopPlanner
     /// que acaba donde acaba la entrada. Si hay locucion se le asigna a cada tramo
     /// el texto que suena en el.
     /// </summary>
+    /// <remarks>
+    /// Si los clips no llegan a cubrir la entrada (se supero <see cref="MaxParts"/>),
+    /// el montaje los ralentiza todos por igual (<see cref="VideoAssembler.SlowdownFor"/>),
+    /// asi que cada tramo dura lo que el clip ya ralentizado: con 20 clips de 5 s y
+    /// 114,5 s de voz, tramos de 5,7 s. Si los tramos siguieran siendo de 5 s, el
+    /// texto de cada parte se desplazaria respecto a la imagen que lo ilustra.
+    /// </remarks>
     public static List<Window> BuildWindows(int parts, double clipSeconds, double totalSeconds, string? narration)
     {
+        var span = clipSeconds * VideoAssembler.SlowdownFor(totalSeconds, parts * clipSeconds);
         var bounds = new List<(double Start, double End)>(parts);
         for (var i = 0; i < parts; i++)
         {
-            var start = i * clipSeconds;
-            var end = i == parts - 1 ? Math.Max(totalSeconds, start) : Math.Min((i + 1) * clipSeconds, totalSeconds);
+            var start = Math.Min(i * span, totalSeconds);
+            var end = i == parts - 1 ? Math.Max(totalSeconds, start) : Math.Min((i + 1) * span, totalSeconds);
             bounds.Add((start, Math.Max(end, start)));
         }
 

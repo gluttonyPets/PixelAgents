@@ -79,6 +79,20 @@ public class OrchestratorLoopHandlerTests : IDisposable
         Assert.Contains("se pidieron 3 partes y llegaron 2", result.Error);
     }
 
+    [Theory]
+    // La ejecucion real: 114,5 s de voz, tope de 20 clips de 5 s.
+    [InlineData(114.5, 23, "ralentizara los clips x1.15 para cubrirla")]
+    // Ni ralentizando x1,5 llega: lo que falta se congela.
+    [InlineData(200, 40, "ralentizara los clips x1.50 y aun asi congelara el ultimo fotograma 50 s")]
+    public void PasadoElTope_ElAvisoDiceComoSeCubreYComoEvitarlo(double total, int needed, string expected)
+    {
+        var warning = OrchestratorModuleHandler.DescribeCap(needed, 20, 5, total);
+
+        Assert.Contains($"pediria {needed} partes, pero el tope es 20 (100 s de clips)", warning);
+        Assert.Contains(expected, warning);
+        Assert.Contains("acorta la voz en off a 100 s o menos", warning);
+    }
+
     [Fact]
     public async Task LaLocucionLlegaRepartidaPorTramos()
     {

@@ -889,17 +889,23 @@ modulo de montaje falla con un error que lo dice.
 
 **Montaje con voz en off.** El montaje tiene un segundo puerto, `input_audio`
 ("Voz"). Si llega la locucion (un audio, o `voz_1..voz_n` que se pegan en
-orden) es la unica pista del video y manda en su duracion: tras unir los clips
-se congela el ultimo fotograma (`tpad=stop_mode=clone`) tanto como dure la voz y
-se corta a esa duracion (`-t`). Asi cubre los dos casos, clips mas largos y mas
-cortos que la voz, y el log dice cuanto se recorto o congelo. Un solo clip con
+orden) es la unica pista del video y manda en su duracion. Si los clips se
+quedan cortos, tras unirlos se ralentizan todos por igual (`setpts`, factor
+`voz / clips`, como mucho `VideoAssembler.MaxSlowdown` = x1,5; por debajo de un
+0,5 % no se toca, es el relleno de los MP3). Lo que aun falte se cubre
+congelando el ultimo fotograma (`tpad=stop_mode=clone`), y el resultado se corta
+a la duracion de la voz (`-t`). Asi cubre los dos casos, clips mas largos y mas
+cortos que la voz, y el log dice cuanto se recorto, ralentizo o congelo.
+Ralentizar reparte el hueco por todo el video en vez de dejar el final quieto,
+y mantiene la sincronia con los tramos del orquestador loop, que usa el mismo
+factor (`VideoAssembler.SlowdownFor`). Un solo clip con
 voz tambien pasa por ffmpeg. Si no se puede medir la voz se usa `-shortest`.
 
 ### Orquestador loop: partes segun la duracion
 
 Cada clip de video dura lo que diga su modulo (Motion 2.0 siempre 5 s; el resto,
 la duracion configurada, encajada por `VideoModelOptions.ResolveDuration`), asi
-que una locucion de 39 s sobre tres clips de 5 s deja 24 s de voz sin imagen. El modo loop del orquestador (`loopMode`,
+que una locucion de 39 s sobre tres clips de 5 s deja 24 s de voz sin imagen nueva. El modo loop del orquestador (`loopMode`,
 casilla "Repetir las salidas segun la duracion"; logica en `LoopPlanner`)
 calcula cuantas partes hacen falta en vez de dejarlas fijas:
 
@@ -918,12 +924,20 @@ calcula cuantas partes hacen falta en vez de dejarlas fijas:
    cronometro.
 3. **Partes.** `N = techo((duracion - 0,25 s) / segundos por clip)`, tope 20. Los
    0,25 s absorben el relleno de los MP3; lo que quede lo cubre el montaje.
-4. **Tramos y locucion.** Cada parte cubre su tramo de tiempo. Si a Locucion
+   Pasado el tope (20 clips de 5 s son 100 s) el log avisa de cuanto se
+   ralentizaran los clips en el montaje, de si aun asi se congelara el final, y
+   de que se evita acortando la voz en off o con clips mas largos.
+4. **Tramos y locucion.** Cada parte cubre su tramo de tiempo: lo que dura un
+   clip o, pasado el tope, lo que dura el clip ya ralentizado por el montaje
+   (114,5 s de voz sobre 20 clips de 5 s: tramos de 5,725 s), para que el texto
+   de cada parte siga cayendo bajo su imagen. Si a Locucion
    llega tambien texto (el de la voz en off), cada tramo recibe lo que se dice en el:
    exacto si trae marcas de tiempo (`[00:04.2 - 00:09.8] texto`, la salida del
    modulo de transcripcion con la casilla "Marcas de tiempo"), o repartido por
    proporcion de palabras si es el guion plano (para una voz sintetica se
-   desvia poco).
+   desvia poco). Si a Locucion solo llega el audio, el log avisa: la IA sabe los
+   tramos pero no que se dice en cada uno, reparte las Instrucciones a ciegas y
+   las imagenes no van con la voz.
 5. **Plan.** Las salidas del orquestador son los CAMPOS de cada parte: en cada
    vuelta la IA escribe un valor por salida siguiendo su prompt. La IA
    devuelve `{"parts":[{"index":1,"output_1":"...","output_2":"..."}]}`; si no

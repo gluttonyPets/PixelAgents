@@ -137,6 +137,40 @@ public class OrchestratorModuleHandler : IModuleHandler
 
     // ═══════════ Modo loop ═══════════
 
+    /// <summary>
+    /// Aviso cuando a Locucion solo llega el audio: el orquestador sabe cuanto dura
+    /// la voz pero no que se dice en cada tramo, asi que reparte las Instrucciones
+    /// (normalmente un guion con su propio ritmo) a ciegas y las imagenes no van
+    /// con lo que se oye.
+    /// </summary>
+    public const string NarrationTextMissing =
+        "A Locucion solo llega audio, sin el texto de la voz en off: cada parte sabe su tramo de tiempo "
+        + "pero no que se dice en el, y las imagenes no iran sincronizadas con la voz. "
+        + "Conecta tambien el texto de la voz en off (el que recibe el modulo de voz) a la entrada Locucion.";
+
+    /// <summary>
+    /// Aviso cuando la locucion pide mas partes que el tope: dice como lo cubrira el
+    /// montaje (ralentizando los clips y, si no basta, congelando el final) y que
+    /// hacer para evitarlo.
+    /// </summary>
+    public static string DescribeCap(int needed, int parts, double clipSeconds, double totalSeconds)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var clips = parts * clipSeconds;
+        var factor = VideoAssembler.SlowdownFor(totalSeconds, clips);
+        var frozen = totalSeconds - clips * factor;
+
+        var fit = frozen < 0.05
+            ? $"el montaje ralentizara los clips x{factor.ToString("0.00", inv)} para cubrirla"
+            : $"el montaje ralentizara los clips x{factor.ToString("0.00", inv)} y aun asi congelara "
+              + $"el ultimo fotograma {frozen.ToString("0.#", inv)} s";
+
+        return $"La locucion dura {totalSeconds.ToString("0.#", inv)} s y pediria {needed} partes, "
+             + $"pero el tope es {parts} ({clips.ToString("0.#", inv)} s de clips): {fit}. "
+             + $"Para evitarlo acorta la voz en off a {clips.ToString("0", inv)} s o menos, "
+             + "o usa un modelo de video con clips mas largos.";
+    }
+
     private async Task<ModuleResult> ExecuteLoopAsync(ModuleExecutionContext ctx)
     {
         var module = ctx.Node.AiModule;
@@ -194,9 +228,7 @@ public class OrchestratorModuleHandler : IModuleHandler
         var needed = LoopPlanner.CountPartsUncapped(totalSeconds, pacer.ClipSeconds);
         var parts = LoopPlanner.CountParts(totalSeconds, pacer.ClipSeconds);
         if (needed > LoopPlanner.MaxParts)
-            await ctx.LogWarningAsync(
-                $"La entrada pediria {needed} partes y el tope es {LoopPlanner.MaxParts}: "
-                + "el final quedara cubierto congelando el ultimo fotograma en el montaje");
+            await ctx.LogWarningAsync(DescribeCap(needed, parts, pacer.ClipSeconds, totalSeconds));
 
         await ctx.LogInfoAsync(
             $"Modo loop: la entrada dura {totalSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} s "
@@ -211,6 +243,8 @@ public class OrchestratorModuleHandler : IModuleHandler
             await ctx.LogInfoAsync(LoopPlanner.ParseTimestamps(narration).Count > 0
                 ? "La locucion trae marcas de tiempo: cada parte recibe el texto exacto de su tramo"
                 : "La locucion no trae marcas de tiempo: se reparte por proporcion entre los tramos");
+        else
+            await ctx.LogWarningAsync(NarrationTextMissing);
 
         var prompt = ctx.GetInputText("input_prompt");
         if (string.IsNullOrWhiteSpace(prompt))

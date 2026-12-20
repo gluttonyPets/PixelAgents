@@ -46,6 +46,42 @@ public class LoopPlannerTests
     }
 
     [Fact]
+    public void PasadoElTope_LosTramosDuranLoQueElClipRalentizado()
+    {
+        // 20 clips de 5 s (100 s) para 114,5 s de voz: el montaje ralentiza x1,145,
+        // asi que cada tramo dura 5,725 s y el ultimo acaba con la voz.
+        var windows = LoopPlanner.BuildWindows(20, 5, 114.5, narration: null);
+
+        Assert.Equal(20, windows.Count);
+        Assert.Equal(5.725, windows[0].End, 3);
+        Assert.Equal(19 * 5.725, windows[19].Start, 3);
+        Assert.Equal(114.5, windows[19].End, 3);
+        Assert.All(windows.Take(19), w => Assert.Equal(5.725, w.End - w.Start, 3));
+    }
+
+    [Fact]
+    public void PasadoElTopeDeRalentizado_SoloElUltimoTramoSeAlarga()
+    {
+        // 3 clips de 5 s para 39 s: x1,5 da tramos de 7,5 s y el ultimo cubre el resto.
+        var windows = LoopPlanner.BuildWindows(3, 5, 39, narration: null);
+
+        Assert.Equal(7.5, windows[0].End, 3);
+        Assert.Equal(15, windows[2].Start, 3);
+        Assert.Equal(39, windows[2].End, 3);
+    }
+
+    [Fact]
+    public void PasadoElTope_LaLocucionSigueAlClipRalentizado()
+    {
+        // 40 palabras en 11,45 s sobre 2 clips de 5 s: x1,145, la mitad a cada tramo.
+        var words = Enumerable.Range(1, 40).Select(i => $"p{i}").ToList();
+        var windows = LoopPlanner.BuildWindows(2, 5, 11.45, string.Join(" ", words));
+
+        Assert.Equal(20, windows[0].Narration!.Split(' ').Length);
+        Assert.Equal(20, windows[1].Narration!.Split(' ').Length);
+    }
+
+    [Fact]
     public void LocucionSinMarcas_SeRepartePorProporcionYEnOrden()
     {
         var words = Enumerable.Range(1, 30).Select(i => $"p{i}").ToList();

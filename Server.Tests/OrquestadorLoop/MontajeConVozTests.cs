@@ -68,12 +68,67 @@ public class MontajeConVozTests : IDisposable
     }
 
     [Theory]
-    [InlineData(39, 15, "se congela el ultimo fotograma 24 s")]
+    [InlineData(39, 15, "se ralentizan los clips x1.50 y se congela el ultimo fotograma 16.5 s")]
+    [InlineData(114.5, 100, "se ralentizan los clips x1.15 para cubrir la voz")]
+    [InlineData(20.08, 20, "se congela el ultimo fotograma 0.1 s")] // menos del 0,5 %: no merece ralentizar
     [InlineData(38, 40, "se recortan 2 s del final")]
     [InlineData(30, 30, "duran lo mismo")]
     public void ElLogDiceQueHuboQueHacer(double voice, double clips, string expected)
     {
         Assert.Contains(expected, VideoAssembler.DescribeFit(voice, clips));
+    }
+
+    [Theory]
+    [InlineData(114.5, 100, 1.145)]
+    [InlineData(39, 15, 1.5)]   // tope: mas lento ya se nota
+    [InlineData(10.03, 10, 1)]  // relleno del MP3: no merece ralentizar
+    [InlineData(38, 40, 1)]     // sobran clips: se recortan
+    public void FactorDeRalentizado(double voice, double clips, double expected)
+    {
+        Assert.Equal(expected, VideoAssembler.SlowdownFor(voice, clips), 3);
+    }
+
+    [Fact]
+    public void ConRalentizado_LosClipsSeAlarganAntesDeCongelar()
+    {
+        var args = VideoAssembler.BuildFfmpegArgsWithVoice(
+            ["/tmp/clip_1.mp4", "/tmp/clip_2.mp4"], ["/tmp/voz.mp3"], "/tmp/final.mp4", 720, 1280, 11.45, 1.145);
+
+        var filter = Filter(args);
+
+        Assert.Contains("concat=n=2:v=1:a=0[cv]", filter);
+        Assert.Contains("[cv]setpts=1.145*PTS,fps=24[cs]", filter);
+        Assert.Contains("[cs]tpad=stop_mode=clone:stop_duration=11.45[outv]", filter);
+    }
+
+    [Fact]
+    public void SinRalentizado_NoHaySetpts()
+    {
+        var args = VideoAssembler.BuildFfmpegArgsWithVoice(
+            ["/tmp/clip_1.mp4"], ["/tmp/voz.mp3"], "/tmp/final.mp4", 720, 1280, 5.02, 1);
+
+        Assert.DoesNotContain("setpts", Filter(args));
+    }
+
+    [Fact]
+    public async Task ConFfmpeg_VozAlgoMasLarga_SeRalentizaSinCongelar()
+    {
+        if (!MediaFixtures.HasFfmpeg) return;
+
+        // 2 clips de 1 s y una voz de 2.6 s: x1.3, sin final congelado.
+        var clips = new[]
+        {
+            MediaFixtures.Clip(_workspace, "clip_1.mp4", 1),
+            MediaFixtures.Clip(_workspace, "clip_2.mp4", 1),
+        };
+        var voice = MediaFixtures.Silence(_workspace, "voz.mp3", 2.6);
+        var output = Path.Combine(_workspace, "final.mp4");
+
+        var result = await VideoAssembler.ConcatAsync(clips, [voice], output);
+
+        Assert.True(result.Success, result.Error);
+        Assert.InRange(MediaFixtures.Duration(output), 2.4, 2.8);
+        Assert.Contains("se ralentizan los clips", result.Note);
     }
 
     [Fact]
