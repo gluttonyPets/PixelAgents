@@ -182,7 +182,7 @@ namespace Server.Services.Ai
         /// la de su API cubre Motion 2.0 y poco mas. Estas cifras son una ESTIMACION en
         /// dolares: Motion 2.0 a ~$0,003/credito; el resto, por la tarifa de cada
         /// proveedor en su propia API cuando la publica y, si no, por la de su gama
-        /// (revisadas el 2026-10-26). Sirven para comparar modelos y para el simulador
+        /// (revisadas el 2026-10-26; los cuatro de diciembre, el 2026-12-20). Sirven para comparar modelos y para el simulador
         /// del alta de modulos; el coste que se apunta en cada ejecucion es el real,
         /// el que devuelve la API.
         /// </summary>
@@ -196,6 +196,7 @@ namespace Server.Services.Ai
                 ["leonardo-veo-3.1-fast"]     = new() { ["720p"] = R(0.10m, 0.15m), ["1080p"] = R(0.10m, 0.15m), ["4k"] = R(0.30m, 0.35m) },
                 ["leonardo-veo-3.1-lite"]     = new() { ["720p"] = R(0.05m), ["1080p"] = R(0.08m) },
 
+                ["leonardo-kling-4"]          = new() { ["720p"] = R(0.10m, 0.15m), ["1080p"] = R(0.14m, 0.21m) },
                 ["leonardo-kling-3"]          = new() { ["720p"] = R(0.084m, 0.126m), ["1080p"] = R(0.112m, 0.168m), ["4k"] = R(0.224m, 0.336m) },
                 ["leonardo-kling-3-turbo"]    = new() { ["720p"] = R(0.056m, 0.084m), ["1080p"] = R(0.07m, 0.105m) },
                 ["leonardo-kling-o3"]         = new() { ["720p"] = R(0.084m, 0.126m), ["1080p"] = R(0.112m, 0.168m) },
@@ -205,6 +206,7 @@ namespace Server.Services.Ai
                 ["leonardo-kling-o1"]         = new() { ["1080p"] = R(0.112m) },
 
                 ["leonardo-seedance-2.5"]     = new() { ["480p"] = R(0.15m), ["720p"] = R(0.30m), ["1080p"] = R(0.65m) },
+                ["leonardo-seedance-2.5-flash"] = new() { ["480p"] = R(0.06m), ["720p"] = R(0.12m) },
                 ["leonardo-seedance-2"]       = new() { ["480p"] = R(0.12m), ["720p"] = R(0.25m), ["1080p"] = R(0.55m) },
                 ["leonardo-seedance-2-fast"]  = new() { ["480p"] = R(0.05m), ["720p"] = R(0.10m) },
                 ["leonardo-seedance-2-mini"]  = new() { ["480p"] = R(0.03m), ["720p"] = R(0.06m) },
@@ -215,6 +217,7 @@ namespace Server.Services.Ai
                 ["leonardo-hailuo-2.3"]       = new() { ["768p"] = R(0.045m), ["1080p"] = R(0.08m) },
                 ["leonardo-hailuo-2.3-fast"]  = new() { ["768p"] = R(0.032m), ["1080p"] = R(0.055m) },
 
+                ["leonardo-happy-wan"]        = new() { ["480p"] = R(0.05m), ["720p"] = R(0.10m), ["1080p"] = R(0.15m) },
                 ["leonardo-wan-3"]            = new() { ["480p"] = R(0.05m), ["720p"] = R(0.10m), ["1080p"] = R(0.15m) },
                 ["leonardo-wan-2.7"]          = new() { ["720p"] = R(0.10m), ["1080p"] = R(0.15m) },
                 ["leonardo-wan-2.6"]          = new() { ["720p"] = R(0.10m), ["1080p"] = R(0.15m) },
@@ -222,6 +225,7 @@ namespace Server.Services.Ai
                 ["leonardo-ltx-2.3-pro"]      = new() { ["1080p"] = R(0.06m), ["1440p"] = R(0.12m), ["4k"] = R(0.24m) },
                 ["leonardo-ltx-2.3-fast"]     = new() { ["1080p"] = R(0.04m), ["1440p"] = R(0.08m), ["4k"] = R(0.16m) },
 
+                ["leonardo-flux-3.1-video"]   = new() { ["720p"] = R(0.08m), ["1080p"] = R(0.12m), ["1440p"] = R(0.18m), ["4k"] = R(0.30m) },
                 ["leonardo-flux-3-video"]     = new() { ["720p"] = R(0.08m), ["1080p"] = R(0.12m) },
                 ["leonardo-grok-imagine-1.5"] = new() { ["480p"] = R(0.05m), ["720p"] = R(0.07m), ["1080p"] = R(0.10m) },
                 ["leonardo-happy-horse-1.1"]  = new() { ["720p"] = R(0.08m), ["1080p"] = R(0.12m) },

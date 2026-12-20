@@ -18,7 +18,9 @@ namespace Server.Services.Ai;
 /// en el valor permitido mas cercano antes de llamar.
 ///
 /// Los limites salen de la especificacion OpenAPI v2 de Leonardo
-/// (docs.leonardo.ai/reference/creategeneration, revisada el 2026-10-26).
+/// (docs.leonardo.ai/reference/creategeneration, revisada el 2026-10-26) y, para
+/// Kling 4.0, Seedance 2.5 Flash, FLUX 3.1 Video y Happy Wan, de la guia de cada
+/// modelo en docs.leonardo.ai (revisada el 2026-12-20).
 /// </summary>
 public static class VideoModelOptions
 {
@@ -182,6 +184,14 @@ public static class VideoModelOptions
             [KlingStandard, KlingPro,
              new("4k", "4K", [S("16:9", 3840, 2160), S("1:1", 2880, 2880), S("9:16", 2160, 3840)])],
             "1080p", AudioSupport.Optional),
+        new("leonardo-kling-4", Range(3, 30), 5,
+            [
+                new("720p", "720p", [S("16:9", 1280, 720), S("1:1", 960, 960), S("9:16", 720, 1280),
+                    S("21:9", 1470, 630)]),
+                new("1080p", "1080p", [S("16:9", 1920, 1080), S("1:1", 1440, 1440), S("9:16", 1080, 1920),
+                    S("21:9", 2520, 1080)]),
+            ],
+            "720p", AudioSupport.Optional),
         new("leonardo-kling-3-turbo", Range(3, 15), 5, [KlingStandard, KlingPro], "1080p", AudioSupport.Optional),
         new("leonardo-kling-o3", Range(3, 15), 5, [KlingStandard, KlingPro], "1080p", AudioSupport.Optional),
 
@@ -244,6 +254,14 @@ public static class VideoModelOptions
             SeedMax: 4_294_967_295),
         new("leonardo-seedance-2.5", Range(4, 30), 8, SeedanceResolutions, "720p", AudioSupport.Optional,
             SeedMax: 4_294_967_295),
+        new("leonardo-seedance-2.5-flash", Range(4, 30), 8,
+            [
+                new("480p", "480p", [S("16:9", 854, 480), S("4:3", 752, 560), S("1:1", 640, 640),
+                    S("3:4", 560, 752), S("9:16", 480, 854), S("21:9", 992, 432)]),
+                new("720p", "720p", [S("16:9", 1280, 720), S("4:3", 1112, 834), S("1:1", 960, 960),
+                    S("3:4", 834, 1112), S("9:16", 720, 1280), S("21:9", 1470, 630)]),
+            ],
+            "720p", AudioSupport.Optional),
         new("leonardo-seedance-1-pro", [4, 6, 8, 10], 8, Seedance1Resolutions, "720p", AudioSupport.None,
             SeedMax: 4_294_967_295, PromptEnhance: true),
         new("leonardo-seedance-1-pro-fast", [4, 6, 8, 10], 8, Seedance1Resolutions, "720p", AudioSupport.None,
@@ -267,6 +285,33 @@ public static class VideoModelOptions
                     S("3:4", 1080, 1440), S("9:16", 1080, 1920), S("2:1", 2160, 1080), S("21:9", 2520, 1080)]),
             ],
             "720p", AudioSupport.Optional),
+
+        // FLUX 3.1 Video no publica una tabla de formatos, solo los anchos y altos que
+        // admite: estos pares salen de esas listas (720p no es 1280x720 sino 1280x704,
+        // que es su tamano por defecto).
+        new("leonardo-flux-3.1-video", Range(5, 20), 8,
+            [
+                new("720p", "720p", [S("16:9", 1280, 704), S("1:1", 960, 960), S("9:16", 704, 1280)]),
+                new("1080p", "1080p", [S("16:9", 1920, 1088), S("1:1", 1440, 1440), S("9:16", 1088, 1920)]),
+                new("1440p", "1440p", [S("16:9", 2560, 1440), S("1:1", 1920, 1920), S("9:16", 1440, 2560)]),
+                new("4k", "4K", [S("16:9", 3840, 2176), S("1:1", 2880, 2880), S("9:16", 2176, 3840)]),
+            ],
+            "720p", AudioSupport.Optional,
+            Qualities: [new("STANDARD", "Standard"), new("HIGH", "High")],
+            DefaultQuality: "STANDARD"),
+
+        new("leonardo-happy-wan", Range(2, 45), 5,
+            [
+                new("480p", "480p", [S("16:9", 854, 480), S("4:3", 752, 560), S("1:1", 640, 640),
+                    S("3:4", 560, 752), S("9:16", 480, 854), S("21:9", 992, 432)]),
+                new("720p", "720p", [S("16:9", 1280, 720), S("4:3", 1112, 834), S("1:1", 960, 960),
+                    S("3:4", 834, 1112), S("9:16", 720, 1280), S("21:9", 1470, 630)]),
+                new("1080p", "1080p", [S("16:9", 1920, 1080), S("4:3", 1664, 1248), S("1:1", 1440, 1440),
+                    S("3:4", 1248, 1664), S("9:16", 1080, 1920), S("21:9", 2206, 946)]),
+            ],
+            "480p", AudioSupport.Optional,
+            Qualities: [new("STANDARD", "Standard"), new("ACCELERATED", "Accelerated")],
+            DefaultQuality: "STANDARD"),
 
         new("leonardo-happy-horse-1.1", Range(3, 15), 5,
             [

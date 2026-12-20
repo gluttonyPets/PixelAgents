@@ -830,8 +830,8 @@ ritmo) y se antepone a todos los clips; cada segmento `===IMAGEN n===` describe
 el movimiento de SU imagen. Sin marcas, todos los clips comparten el mismo
 prompt de movimiento.
 
-**Modelos y opciones.** El modulo trabaja con los 32 modelos de video de la API
-v2 de Leonardo (Motion, Veo, Kling, Seedance, Hailuo, Wan, LTX, FLUX 3 Video,
+**Modelos y opciones.** El modulo trabaja con los 36 modelos de video de la API
+v2 de Leonardo (Motion, Veo, Kling, Seedance, Hailuo, Wan, LTX, FLUX Video,
 Grok Imagine, Happy Horse y Gemini Omni; `POST /v2/generations`, con el
 resultado en `GET /v1/generations/{id}`). Cada
 uno admite cosas distintas, y su API rechaza con un 400 cualquier combinacion
@@ -1264,7 +1264,7 @@ solo colgaban de ellas, en cascada. Detalles que importan:
 | Anthropic   | `Anthropic`  | Text (Claude)                                  |
 | Google      | `Google`     | Text (Gemini), Image                           |
 | xAI         | `xAI`        | Text (Grok), Image                             |
-| LeonardoAI  | `LeonardoAI` | Image, Video (32 modelos por la API v2)        |
+| LeonardoAI  | `LeonardoAI` | Image, Video (36 modelos por la API v2)        |
 | ElevenLabs  | `ElevenLabs` | Audio (texto a voz)                            |
 
 ---

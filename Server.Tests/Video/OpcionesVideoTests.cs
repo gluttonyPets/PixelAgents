@@ -34,7 +34,7 @@ public class OpcionesVideoTests
         var provider = LeonardoProvider.VideoModelIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         // Todos los modelos de video de la API v2 de Leonardo.
-        Assert.Equal(32, catalogo.Count);
+        Assert.Equal(36, catalogo.Count);
         Assert.True(catalogo.SetEquals(opciones), "catalogo y VideoModelOptions no tienen los mismos modelos");
         Assert.True(catalogo.SetEquals(provider), "catalogo y LeonardoProvider no tienen los mismos modelos");
     }

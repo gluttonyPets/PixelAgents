@@ -165,13 +165,14 @@ modelo. Edita la misma configuración que el módulo, así que lo simulado es lo
 queda configurado. Las tarifas le llegan con las opciones de cada modelo
 (`/api/models/video-options`).
 
-Todos los modelos de vídeo van por Leonardo, y están los 32 de su API v2:
-Motion 2.0 y Fast; Veo 3.1 / Fast / Lite; Kling 3.0 / 3.0 Turbo / O3 / 2.6 /
-2.5 Turbo Pro y Standard / O1; Seedance 2.5 / 2.0 / 2.0 Fast / 2.0 Mini /
-1.0 Pro / 1.0 Pro Fast; Hailuo 03 / 2.3 / 2.3 Fast; Wan 3.0 / 2.7 / 2.6;
-LTX 2.3 Pro / Fast; FLUX 3 Video; Grok Imagine 1.5; Happy Horse 1.1 / 1.0, y
-Gemini Omni 1.1 Flash / Flash. Faltan solo los ya retirados (Kling 2.1 Pro,
-Veo 3, Sora 2). Lo que admite cada uno (duraciones, resoluciones y formatos,
+Todos los modelos de vídeo van por Leonardo, y están los 36 de su API v2 que
+parten de una imagen: Motion 2.0 y Fast; Veo 3.1 / Fast / Lite; Kling 4.0 /
+3.0 / 3.0 Turbo / O3 / 2.6 / 2.5 Turbo Pro y Standard / O1; Seedance 2.5 /
+2.5 Flash / 2.0 / 2.0 Fast / 2.0 Mini / 1.0 Pro / 1.0 Pro Fast; Hailuo 03 /
+2.3 / 2.3 Fast; Happy Wan; Wan 3.0 / 2.7 / 2.6; LTX 2.3 Pro / Fast; FLUX 3.1
+Video / 3 Video; Grok Imagine 1.5; Happy Horse 1.1 / 1.0, y Gemini Omni 1.1
+Flash / Flash. Faltan los ya retirados (Kling 2.1 Pro, Veo 3, Sora 2) y Lucid
+Motion, que está en beta y no admite fotograma inicial. Lo que admite cada uno (duraciones, resoluciones y formatos,
 audio, extras) no está en el catálogo sino en `VideoModelOptions`; ver "Modulo
 Video" en `architecture.md`.
 

@@ -63,6 +63,10 @@ namespace Server.Services.Ai
             ["leonardo-happy-horse"]         = "happy-horse",
             ["leonardo-gemini-omni-1.1-flash"] = "google/gemini-omni-1.1-flash-preview",
             ["leonardo-gemini-omni-flash"]   = "gemini-omni-flash",
+            ["leonardo-kling-4"]             = "kling-4.0",
+            ["leonardo-seedance-2.5-flash"]  = "bytedance/seedance-2.5-flash",
+            ["leonardo-flux-3.1-video"]      = "bfl/flux-3.1-video",
+            ["leonardo-happy-wan"]           = "alibaba/happy-wan",
         };
 
         /// <summary>

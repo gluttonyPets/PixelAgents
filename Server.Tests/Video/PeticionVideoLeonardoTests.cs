@@ -118,6 +118,60 @@ public class PeticionVideoLeonardoTests
         LeonardoProvider.ReadSubmitCost(JsonDocument.Parse(json).RootElement);
 
     [Fact]
+    public void Flux31Video_LlevaCalidadYSuTamanoDe720p_QueNoEs1280x720()
+    {
+        // Su 720p es 1280x704: 720 no esta entre los altos que admite.
+        var p = Body("leonardo-flux-3.1-video", "bfl/flux-3.1-video", new() { ["duration"] = 12L })
+            .GetProperty("parameters");
+
+        Assert.Equal(1280, p.GetProperty("width").GetInt32());
+        Assert.Equal(704, p.GetProperty("height").GetInt32());
+        Assert.Equal(12, p.GetProperty("duration").GetInt32());
+        Assert.Equal("STANDARD", p.GetProperty("quality").GetString());
+        Assert.False(p.GetProperty("motion_has_audio").GetBoolean());
+        Assert.False(p.TryGetProperty("seed", out _));
+        Assert.False(p.TryGetProperty("negative_prompt", out _));
+    }
+
+    [Fact]
+    public void Kling4_AdmiteHasta30sY21x9()
+    {
+        var p = Body("leonardo-kling-4", "kling-4.0",
+                new() { ["duration"] = 30L, ["resolution"] = "1080p", ["aspectRatio"] = "21:9", ["audio"] = true })
+            .GetProperty("parameters");
+
+        Assert.Equal(30, p.GetProperty("duration").GetInt32());
+        Assert.Equal(2520, p.GetProperty("width").GetInt32());
+        Assert.Equal(1080, p.GetProperty("height").GetInt32());
+        Assert.True(p.GetProperty("motion_has_audio").GetBoolean());
+        Assert.False(p.TryGetProperty("quality", out _));
+    }
+
+    [Fact]
+    public void HappyWan_LlevaCalidadYDuracionesLargas()
+    {
+        var p = Body("leonardo-happy-wan", "alibaba/happy-wan",
+                new() { ["duration"] = 45L, ["resolution"] = "1080p", ["videoQuality"] = "ACCELERATED" })
+            .GetProperty("parameters");
+
+        Assert.Equal(45, p.GetProperty("duration").GetInt32());
+        Assert.Equal(1920, p.GetProperty("width").GetInt32());
+        Assert.Equal(1080, p.GetProperty("height").GetInt32());
+        Assert.Equal("ACCELERATED", p.GetProperty("quality").GetString());
+    }
+
+    [Fact]
+    public void Seedance25Flash_NoPasaDe720p()
+    {
+        var p = Body("leonardo-seedance-2.5-flash", "bytedance/seedance-2.5-flash", new() { ["resolution"] = "1080p" })
+            .GetProperty("parameters");
+
+        Assert.Equal(1280, p.GetProperty("width").GetInt32());
+        Assert.Equal(720, p.GetProperty("height").GetInt32());
+        Assert.Equal(8, p.GetProperty("duration").GetInt32());
+    }
+
+    [Fact]
     public void LosCreditosDeLaV2SeConviertenADolares()
     {
         Assert.Equal(25 * PricingCatalog.LeonardoCreditUsd,
