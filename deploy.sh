@@ -47,16 +47,33 @@ for f in "$LOCK_FILE" "$COLA_FILE"; do
     [ -e "$f" ] || (umask 022; : > "$f")
 done
 exec 8<"$COLA_FILE" 9<"$LOCK_FILE"
-if ! flock -n 9; then
-    if ! flock -n 8; then
+
+# flock devuelve 1 si el lock esta ocupado; cualquier otro error (no instalado, por
+# ejemplo) no significa que haya otro despliegue: se avisa y se despliega sin lock.
+# Solo se usa `-n`, que tambien existe en el flock de BusyBox.
+lock_ocupado() {
+    local rc=0
+    flock -n "$1" 2>/dev/null || rc=$?
+    if [ "$rc" -gt 1 ]; then
+        echo "⚠️  flock no funciona aqui (codigo $rc): se despliega sin bloqueo." >&2
+    fi
+    [ "$rc" -eq 1 ]
+}
+
+if lock_ocupado 9; then
+    if lock_ocupado 8; then
         echo "⏭️  Ya hay un despliegue en curso y otro en espera, que traera lo ultimo. Salgo."
         exit 0
     fi
     echo "⏳ Hay otro despliegue en curso; espero a que termine..."
-    if ! flock -w "${DEPLOY_LOCK_TIMEOUT:-1800}" 9; then
-        echo "❌ El otro despliegue no ha terminado a tiempo. No se despliega." >&2
-        exit 1
-    fi
+    LIMITE=$((SECONDS + ${DEPLOY_LOCK_TIMEOUT:-1800}))
+    while lock_ocupado 9; do
+        if [ "$SECONDS" -ge "$LIMITE" ]; then
+            echo "❌ El otro despliegue no ha terminado a tiempo. No se despliega." >&2
+            exit 1
+        fi
+        sleep 2
+    done
 fi
 exec 8<&-
 
