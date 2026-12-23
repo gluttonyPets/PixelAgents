@@ -148,6 +148,46 @@ namespace Server.Services.Shopify
             return doc;
         }
 
+        /// <summary>
+        /// Abre una sesion contra la Admin API para el modulo "Shopify": pide el token
+        /// una sola vez y lo reutiliza en todas las llamadas de la ejecucion.
+        /// </summary>
+        public async Task<ShopifyStore.ShopifyAdminSession> OpenSessionAsync(
+            string shopDomain, string clientId, string clientSecret, CancellationToken ct = default)
+        {
+            var token = await GetAccessTokenAsync(shopDomain, clientId, clientSecret, ct);
+            return new ShopifyStore.ShopifyAdminSession(this, NormalizeDomain(shopDomain), token);
+        }
+
+        /// <summary>
+        /// POST de un cuerpo GraphQL ya serializado a la version de API indicada. No
+        /// interpreta la respuesta: devuelve el codigo HTTP, el cuerpo y el Retry-After
+        /// para que la sesion decida si reintenta.
+        /// </summary>
+        internal async Task<(int StatusCode, string Body, TimeSpan? RetryAfter)> SendGraphQlAsync(
+            string shopDomain, string token, string apiVersion, string body, CancellationToken ct)
+        {
+            using var timeoutCts = new CancellationTokenSource(Timeout);
+            using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+
+            var endpoint = $"https://{NormalizeDomain(shopDomain)}/admin/api/{apiVersion}/graphql.json";
+            using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
+            request.Headers.Add("X-Shopify-Access-Token", token);
+            AddDefaultHeaders(request);
+            request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+
+            try
+            {
+                using var response = await _http.SendAsync(request, linkedCts.Token);
+                var json = await response.Content.ReadAsStringAsync(linkedCts.Token);
+                return ((int)response.StatusCode, json, response.Headers.RetryAfter?.Delta);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new TimeoutException("Shopify no respondio dentro del tiempo limite.");
+            }
+        }
+
         /// <summary>Lista los blogs de la tienda (id GID + titulo + handle).</summary>
         public async Task<List<ShopifyBlogDto>> ListBlogsAsync(
             string shopDomain, string clientId, string clientSecret, CancellationToken ct = default)

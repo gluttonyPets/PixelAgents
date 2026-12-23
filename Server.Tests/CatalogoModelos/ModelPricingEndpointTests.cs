@@ -227,9 +227,9 @@ public class ModelPricingEndpointTests
     [Fact]
     public void TodoModeloDelCatalogoTieneTarifaOSeSabePorQueNo()
     {
-        // Canva se paga por suscripcion, no por llamada, y las APIs de Search Console
-        // y de Amazon Seller (SP-API) son gratuitas: son los unicos casos legitimos de
-        // modelo sin tarifa.
+        // Canva se paga por suscripcion, no por llamada, y las APIs de Search Console,
+        // Amazon Seller (SP-API) y Shopify (Admin API) son gratuitas: son los unicos
+        // casos legitimos de modelo sin tarifa.
         // Cualquier otro sin precio es un olvido.
         foreach (var model in ModelCatalog.AllModels)
         {
@@ -239,7 +239,8 @@ public class ModelPricingEndpointTests
 
             if (string.Equals(model.Provider, "Canva", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(model.Provider, "SearchConsole", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(model.Provider, "AmazonSeller", StringComparison.OrdinalIgnoreCase))
+                || string.Equals(model.Provider, "AmazonSeller", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(model.Provider, "Shopify", StringComparison.OrdinalIgnoreCase))
             {
                 Assert.Null(PricingCatalog.GetAuxiliaryRate(model.Id));
                 continue;

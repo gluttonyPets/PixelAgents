@@ -334,6 +334,10 @@ else if (m.ModuleType == AmazonSellerConfig.ModuleType)
 {
     <AmazonSellerConfigEditor Config="_editAmazonSeller" Operation="@(Model ?? m.ModelName)" ApiKeyId="m.ApiKeyId" />
 }
+else if (m.ModuleType == ShopifyStoreConfig.ModuleType)
+{
+    <ShopifyStoreConfigEditor Config="_editShopify" Operation="@(Model ?? m.ModelName)" />
+}
 else if (m.ModuleType == VideoModuleConfig.ModuleType)
 {
     <VideoModuleConfigEditor Config="_editVideo" Options="_videoOptions" />
@@ -489,6 +493,7 @@ else
     private int _editGrokImageCount = 1;
     private SearchConsoleConfig _editSearchConsole = new();
     private AmazonSellerConfig _editAmazonSeller = new();
+    private ShopifyStoreConfig _editShopify = new();
     private ElevenLabsVoiceConfig _editElevenLabs = new();
     private SubtitlesConfig _editSubtitles = new();
     private string _editCanvaAccessToken = "";
@@ -541,6 +546,7 @@ else
         _editVideo = VideoModuleConfig.FromJson(module.Configuration);
         _editSearchConsole = SearchConsoleConfig.FromJson(module.Configuration);
         _editAmazonSeller = AmazonSellerConfig.FromJson(module.Configuration);
+        _editShopify = ShopifyStoreConfig.FromJson(module.Configuration);
         _editElevenLabs = ElevenLabsVoiceConfig.FromJson(module.Configuration);
         _editSubtitles = SubtitlesConfig.FromJson(module.Configuration);
         _editSystemPrompt = "";
@@ -626,6 +632,7 @@ else
     private static IReadOnlyCollection<string>? ManagedKeys(string moduleType, string providerType)
     {
         if (moduleType == SearchConsoleConfig.ModuleType || moduleType == AmazonSellerConfig.ModuleType
+            || moduleType == ShopifyStoreConfig.ModuleType
             || ElevenLabsVoiceConfig.IsElevenLabsAudio(providerType, moduleType))
             return [];
 
@@ -656,6 +663,8 @@ else
             return _editSearchConsole.ToJson();
         if (moduleType == AmazonSellerConfig.ModuleType)
             return _editAmazonSeller.ToJson();
+        if (moduleType == ShopifyStoreConfig.ModuleType)
+            return _editShopify.ToJson();
         if (moduleType == SubtitlesConfig.ModuleType)
             return _editSubtitles.ToJson();
         if (ElevenLabsVoiceConfig.IsElevenLabsAudio(providerType, moduleType))

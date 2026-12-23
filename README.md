@@ -493,6 +493,10 @@ Handlers actuales:
   Selling Partner API. La operacion es el "modelo" del modulo: pedidos,
   inventario FBA, catalogo, ofertas y Buy Box, listings, tarifas, finanzas,
   informes, actualizar un listing y solicitar resenas.
+- `Shopify`: consulta o gestiona una tienda Shopify con la Admin GraphQL API,
+  usando una conexion de Shopify (no una API key). La operacion es el "modelo"
+  del modulo: productos, pedidos, clientes, inventario, colecciones, resumen de
+  ventas, crear y actualizar productos, crear descuentos y consulta GraphQL libre.
 
 Modulos de sistema creados por defecto en `SystemModuleCatalog`:
 
@@ -969,6 +973,15 @@ proveedor `AmazonSeller`). Lo usa el modulo `AmazonSeller`;
 marketplaces de la cuenta y sirve para probar la credencial. Operaciones,
 parametros y credencial en `docs/architecture.md`.
 
+### Shopify (modulo de tienda)
+
+`ShopifyService.OpenSessionAsync` obtiene el token de una conexion de Shopify y
+devuelve una `ShopifyAdminSession` (Admin API `2026-10`, reintentos ante
+limitacion). Lo usa el modulo `Shopify`;
+`GET /api/shopify-connections/{id}/check` devuelve la tienda, la moneda y los
+permisos (scopes) de la app, y sirve para probar la conexion. Operaciones y
+parametros en `docs/architecture.md`.
+
 ### Buffer, Instagram Y TikTok
 
 El archivo `Server/Services/Instagram/MetricoolService.cs` contiene clases
@@ -1021,6 +1034,8 @@ webhook. `TelegramUpdateHandler` procesa updates y
 |   |   |-- GoogleDrive/
 |   |   |-- Scheduler/
 |   |   |-- SearchConsole/
+|   |   |-- Shopify/
+|   |   |-- ShopifyStore/
 |   |   |-- Telegram/
 |   |   |-- Triggers/
 |   |   `-- WhatsApp/

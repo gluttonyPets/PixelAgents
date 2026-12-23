@@ -90,6 +90,7 @@ public static class PipelineExporter
         ["ShopifyBlog"] = "Publica un articulo de blog en Shopify",
         ["SearchConsole"] = "Descarga datos de Google Search Console (clics, impresiones, CTR, posicion)",
         ["AmazonSeller"] = "Consulta o actualiza la cuenta de Amazon Seller (pedidos, inventario, catalogo, precios, finanzas, informes, listings, resenas)",
+        ["Shopify"] = "Consulta o gestiona la tienda Shopify (productos, pedidos, clientes, inventario, ventas, descuentos, GraphQL)",
         ["SubProject"] = "Ejecuta otro proyecto entero como si fuera un modulo",
     };
 

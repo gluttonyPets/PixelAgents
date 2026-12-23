@@ -1,21 +1,21 @@
 using System.Text;
 using System.Text.Json;
 
-namespace Server.Services.AmazonSeller;
+namespace Server.Services;
 
 /// <summary>
-/// Resultado tabular de una operacion de Amazon: columnas fijas por operacion,
-/// filas de texto y unas lineas de resumen (totales, avisos). Se formatea igual
-/// para todas las operaciones, como tabla legible para un modulo de Texto, JSON
-/// o CSV.
+/// Resultado tabular de una operacion de un modulo de datos (Amazon Seller,
+/// Shopify): columnas fijas por operacion, filas de texto y unas lineas de resumen
+/// (totales, avisos). Se formatea igual para todas las operaciones, como tabla
+/// legible para un modulo de Texto, JSON o CSV.
 /// </summary>
-public sealed class AmazonSellerTable
+public sealed class ResultTable
 {
     public List<string> Columns { get; }
     public List<Dictionary<string, string>> Rows { get; } = [];
     public List<string> Summary { get; } = [];
 
-    public AmazonSellerTable(params string[] columns) => Columns = [.. columns];
+    public ResultTable(params string[] columns) => Columns = [.. columns];
 
     public void Add(params (string Column, string? Value)[] values)
     {

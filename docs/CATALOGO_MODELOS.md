@@ -207,7 +207,8 @@ como "sin coste por uso", que es distinto de un precio que falta. Lo mismo con
 `search-analytics` (proveedor `SearchConsole`): no es un modelo de IA sino la API
 de Google Search Console, que es gratuita. Y con las operaciones `amazon-*`
 (proveedor `AmazonSeller`): son llamadas a la Selling Partner API de Amazon, sin
-tarifa por uso.
+tarifa por uso. Y con las operaciones `shopify-*` (proveedor `Shopify`): son
+llamadas a la Admin API de la tienda, tambien gratuitas.
 
 ---
 

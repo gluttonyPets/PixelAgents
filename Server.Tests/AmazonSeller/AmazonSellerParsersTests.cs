@@ -1,3 +1,4 @@
+using Server.Services;
 using Server.Services.AmazonSeller;
 using Xunit;
 
@@ -207,7 +208,7 @@ public class AmazonSellerParsersTests
     [Fact]
     public void Tabla_FormatosTablaCsvYJson()
     {
-        var table = new AmazonSellerTable("A", "B");
+        var table = new ResultTable("A", "B");
         table.Add(("A", "x|y"), ("B", "con, coma"));
         table.Summary.Add("Resumen");
 

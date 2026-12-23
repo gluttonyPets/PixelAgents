@@ -1115,6 +1115,16 @@ public class ApiClient
         return (null, await ReadErrorAsync(resp));
     }
 
+    // ── Shopify (modulo de tienda) ──
+
+    public async Task<(ShopifyConnectionCheckDto? Check, string? Error)> CheckShopifyConnectionAsync(Guid connectionId)
+    {
+        var resp = await SendAsync(HttpMethod.Get, $"/api/shopify-connections/{connectionId}/check");
+        if (resp.IsSuccessStatusCode)
+            return (await resp.Content.ReadFromJsonAsync<ShopifyConnectionCheckDto>(), null);
+        return (null, await ReadErrorAsync(resp));
+    }
+
     // ── Amazon Seller (SP-API) ──
 
     public async Task<(List<AmazonMarketplaceParticipationDto>? Marketplaces, string? Error)> GetAmazonMarketplacesAsync(

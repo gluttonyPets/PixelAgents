@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Server.Services.AmazonSeller;
 
 /// <summary>
-/// Lectura de las respuestas de la SP-API a filas de <see cref="AmazonSellerTable"/>.
+/// Lectura de las respuestas de la SP-API a filas de <see cref="ResultTable"/>.
 /// Funciones puras: reciben el JSON y devuelven filas y el token de la pagina siguiente.
 /// </summary>
 public static class AmazonSellerParsers
@@ -100,10 +100,10 @@ public static class AmazonSellerParsers
 
     // ─── Pedidos (v2026-01-01) ───
 
-    public static AmazonSellerTable OrdersTable() =>
+    public static ResultTable OrdersTable() =>
         new("Pedido", "Fecha", "Estado", "Canal", "Total", "Unidades", "Productos");
 
-    public static string? AddOrders(string json, AmazonSellerTable table, int max)
+    public static string? AddOrders(string json, ResultTable table, int max)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -134,7 +134,7 @@ public static class AmazonSellerParsers
     }
 
     /// <summary>Totales por moneda y pedidos por estado.</summary>
-    public static void SummarizeOrders(AmazonSellerTable table)
+    public static void SummarizeOrders(ResultTable table)
     {
         var units = table.Rows.Sum(r => int.TryParse(r["Unidades"], out var u) ? u : 0);
         table.Summary.Add($"Pedidos: {table.Rows.Count} · Unidades: {units}");
@@ -153,10 +153,10 @@ public static class AmazonSellerParsers
 
     // ─── Inventario FBA ───
 
-    public static AmazonSellerTable InventoryTable() =>
+    public static ResultTable InventoryTable() =>
         new("SKU", "ASIN", "FNSKU", "Producto", "Disponible", "Entrante", "Reservado", "No vendible", "Total");
 
-    public static string? AddInventory(string json, AmazonSellerTable table, int max)
+    public static string? AddInventory(string json, ResultTable table, int max)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -180,7 +180,7 @@ public static class AmazonSellerParsers
         return NextToken(root, ["pagination", "nextToken"], ["nextToken"]);
     }
 
-    public static void SummarizeInventory(AmazonSellerTable table)
+    public static void SummarizeInventory(ResultTable table)
     {
         decimal Sum(string col) => table.Rows.Sum(r => decimal.TryParse(r[col], NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : 0);
         var outOfStock = table.Rows.Count(r => r["Disponible"] == "0");
@@ -191,10 +191,10 @@ public static class AmazonSellerParsers
 
     // ─── Catalogo (v2022-04-01) ───
 
-    public static AmazonSellerTable CatalogTable() =>
+    public static ResultTable CatalogTable() =>
         new("ASIN", "Titulo", "Marca", "Categoria", "Ranking", "Imagen");
 
-    public static string? AddCatalog(string json, AmazonSellerTable table, int max, string marketplaceId)
+    public static string? AddCatalog(string json, ResultTable table, int max, string marketplaceId)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -228,10 +228,10 @@ public static class AmazonSellerParsers
 
     // ─── Ofertas / Buy Box (Product Pricing v0, batch) ───
 
-    public static AmazonSellerTable OffersTable() =>
+    public static ResultTable OffersTable() =>
         new("ASIN", "Ofertas", "Precio mas bajo", "Buy Box", "Ganador Buy Box", "Tienes la Buy Box", "Estado");
 
-    public static void AddOffers(string json, AmazonSellerTable table)
+    public static void AddOffers(string json, ResultTable table)
     {
         using var doc = JsonDocument.Parse(json);
         foreach (var r in Arr(doc.RootElement, "responses"))
@@ -273,10 +273,10 @@ public static class AmazonSellerParsers
 
     // ─── Listings (v2021-08-01) ───
 
-    public static AmazonSellerTable ListingsTable() =>
+    public static ResultTable ListingsTable() =>
         new("SKU", "ASIN", "Titulo", "Estado", "Precio", "Stock FBM", "Tipo de producto", "Problemas");
 
-    public static string? AddListings(string json, AmazonSellerTable table, int max, string marketplaceId)
+    public static string? AddListings(string json, ResultTable table, int max, string marketplaceId)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -303,7 +303,7 @@ public static class AmazonSellerParsers
         return NextToken(root, ["pagination", "nextToken"]);
     }
 
-    public static void SummarizeListings(AmazonSellerTable table)
+    public static void SummarizeListings(ResultTable table)
     {
         var buyable = table.Rows.Count(r => r["Estado"].Contains("BUYABLE"));
         var withIssues = table.Rows.Count(r => r["Problemas"] != "");
@@ -331,10 +331,10 @@ public static class AmazonSellerParsers
 
     // ─── Actualizar listing ───
 
-    public static AmazonSellerTable ListingUpdateTable() =>
+    public static ResultTable ListingUpdateTable() =>
         new("SKU", "Resultado", "Cambios", "Envio", "Problemas");
 
-    public static void AddListingUpdate(string json, AmazonSellerTable table, AmazonListingChange change)
+    public static void AddListingUpdate(string json, ResultTable table, AmazonListingChange change)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -360,10 +360,10 @@ public static class AmazonSellerParsers
 
     // ─── Tarifas (Product Fees v0) ───
 
-    public static AmazonSellerTable FeesTable() =>
+    public static ResultTable FeesTable() =>
         new("ASIN", "Precio", "Tarifas totales", "Comision de venta", "Tarifa FBA", "Te queda", "Estado");
 
-    public static void AddFees(string json, AmazonSellerTable table, decimal price, string currency)
+    public static void AddFees(string json, ResultTable table, decimal price, string currency)
     {
         using var doc = JsonDocument.Parse(json);
         var results = doc.RootElement.ValueKind == JsonValueKind.Array
@@ -399,10 +399,10 @@ public static class AmazonSellerParsers
 
     // ─── Finanzas (v2024-06-19) ───
 
-    public static AmazonSellerTable TransactionsTable() =>
+    public static ResultTable TransactionsTable() =>
         new("Fecha", "Tipo", "Estado", "Pedido", "Descripcion", "Importe", "Moneda");
 
-    public static string? AddTransactions(string json, AmazonSellerTable table, int max)
+    public static string? AddTransactions(string json, ResultTable table, int max)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -427,7 +427,7 @@ public static class AmazonSellerParsers
         return NextToken(root, ["payload", "nextToken"], ["nextToken"]);
     }
 
-    public static void SummarizeTransactions(AmazonSellerTable table)
+    public static void SummarizeTransactions(ResultTable table)
     {
         var groups = table.Rows
             .GroupBy(r => (Type: r["Tipo"], Currency: r["Moneda"]))
@@ -480,17 +480,17 @@ public static class AmazonSellerParsers
     }
 
     /// <summary>Informe plano (TSV) a tabla, hasta <paramref name="max"/> filas.</summary>
-    public static AmazonSellerTable ParseTsvReport(string text, int max)
+    public static ResultTable ParseTsvReport(string text, int max)
     {
         var lines = text.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToList();
-        if (lines.Count == 0) return new AmazonSellerTable("Informe");
+        if (lines.Count == 0) return new ResultTable("Informe");
 
         var headers = lines[0].Split('\t').Select((h, i) => string.IsNullOrWhiteSpace(h) ? $"col{i + 1}" : h.Trim()).ToArray();
         // Cabeceras repetidas: se numeran para no perder columnas.
         for (var i = 0; i < headers.Length; i++)
             if (Array.IndexOf(headers, headers[i]) < i) headers[i] = $"{headers[i]}_{i + 1}";
 
-        var table = new AmazonSellerTable(headers);
+        var table = new ResultTable(headers);
         foreach (var line in lines.Skip(1).Take(max))
         {
             var cells = line.Split('\t');
@@ -508,9 +508,9 @@ public static class AmazonSellerParsers
     /// GET_SALES_AND_TRAFFIC_REPORT (JSON): una fila por ASIN con ventas, unidades,
     /// sesiones, conversion y Buy Box, ordenadas por ventas.
     /// </summary>
-    public static AmazonSellerTable ParseSalesAndTraffic(string json, int max)
+    public static ResultTable ParseSalesAndTraffic(string json, int max)
     {
-        var table = new AmazonSellerTable(
+        var table = new ResultTable(
             "ASIN padre", "ASIN", "SKU", "Ventas", "Unidades", "Sesiones", "Paginas vistas", "Conversion %", "Buy Box %");
 
         using var doc = JsonDocument.Parse(json);
@@ -556,7 +556,7 @@ public static class AmazonSellerParsers
 
     // ─── Solicitudes de resena ───
 
-    public static AmazonSellerTable ReviewRequestTable() => new("Pedido", "Resultado", "Detalle");
+    public static ResultTable ReviewRequestTable() => new("Pedido", "Resultado", "Detalle");
 
     /// <summary>True si el pedido admite ahora la solicitud de resena (getSolicitationActionsForOrder).</summary>
     public static bool CanRequestReview(string json)

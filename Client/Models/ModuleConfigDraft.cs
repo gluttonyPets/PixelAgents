@@ -66,6 +66,9 @@ public class ModuleConfigDraft
     // ── Amazon Seller ──
     public AmazonSellerConfig AmazonSeller { get; set; } = new();
 
+    // ── Shopify ──
+    public ShopifyStoreConfig Shopify { get; set; } = new();
+
     // ── Subtitulos ──
     public SubtitlesConfig Subtitles { get; set; } = new();
 
@@ -96,6 +99,7 @@ public class ModuleConfigDraft
             ElevenLabs = ElevenLabsVoiceConfig.FromJson(json),
             SearchConsole = SearchConsoleConfig.FromJson(json),
             AmazonSeller = AmazonSellerConfig.FromJson(json),
+            Shopify = ShopifyStoreConfig.FromJson(json),
             Subtitles = SubtitlesConfig.FromJson(json),
         };
         if (string.IsNullOrWhiteSpace(json)) return d;
@@ -178,6 +182,7 @@ public class ModuleConfigDraft
     public static IReadOnlyCollection<string>? ManagedKeys(string? provider, string? moduleType)
     {
         if (moduleType == SearchConsoleConfig.ModuleType || moduleType == AmazonSellerConfig.ModuleType
+            || moduleType == ShopifyStoreConfig.ModuleType
             || ElevenLabsVoiceConfig.IsElevenLabsAudio(provider, moduleType))
             return [];
 
@@ -218,6 +223,7 @@ public class ModuleConfigDraft
     {
         if (moduleType == SearchConsoleConfig.ModuleType) return SearchConsole.ToJson();
         if (moduleType == AmazonSellerConfig.ModuleType) return AmazonSeller.ToJson();
+        if (moduleType == ShopifyStoreConfig.ModuleType) return Shopify.ToJson();
         if (ElevenLabsVoiceConfig.IsElevenLabsAudio(provider, moduleType)) return ElevenLabs.ToJson();
         if (moduleType == VideoModuleConfig.ModuleType) return Video.ToJson(videoOptions);
         if (moduleType == SubtitlesConfig.ModuleType) return Subtitles.ToJson();

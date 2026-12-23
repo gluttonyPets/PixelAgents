@@ -390,6 +390,7 @@ public record ShopifyConnectionResponse(Guid Id, string Name, string ShopDomain,
 public record CreateShopifyConnectionRequest(string Name, string ShopDomain, string ClientId, string ClientSecret);
 public record UpdateShopifyConnectionRequest(string Name, string ShopDomain, string? ClientId, string? ClientSecret);
 public record ShopifyBlogDto(string Id, string Title, string? Handle);
+public record ShopifyConnectionCheckDto(string ShopName, string ShopDomain, string Currency, List<string> Scopes);
 
 // ── Google Search Console: propiedades visibles para la cuenta de servicio ──
 public record SearchConsoleSiteDto(string SiteUrl, string PermissionLevel);

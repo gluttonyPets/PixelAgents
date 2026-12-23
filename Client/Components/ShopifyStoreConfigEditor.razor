@@ -1,0 +1,436 @@
+@inject ApiClient Api
+
+@* Formulario del modulo Shopify. Muestra solo los campos de la operacion elegida
+   (el "modelo" del modulo). Se usa al crear el modulo y al editarlo. La credencial
+   es una conexion de Shopify (Configuracion > Shopify), no una API key. *@
+
+<div class="form-row">
+    <div class="form-group">
+        <label>Tienda (conexion de Shopify)</label>
+        <select @bind="Config.ConnectionId" @bind:after="ConnectionChanged">
+            <option value="">La asignada al proyecto</option>
+            @foreach (var c in _connections)
+            {
+                <option value="@c.Id">@c.Name (@c.ShopDomain)</option>
+            }
+        </select>
+        @if (_connectionsLoaded && _connections.Count == 0)
+        {
+            <span class="text-sm text-muted">No tienes conexiones de Shopify. <a href="/configuracion/shopify">Crear una</a></span>
+        }
+    </div>
+    <div class="form-group">
+        <label>&nbsp;</label>
+        <button type="button" class="btn btn-sm" @onclick="TestConnection"
+                disabled="@(_testing || CheckTarget is null)"
+                title="@(CheckTarget is null ? "Elige una conexion para comprobarla" : "Comprobar la conexion y los permisos de la app")">
+            @(_testing ? "Comprobando..." : "Probar conexion")
+        </button>
+    </div>
+</div>
+@if (_check is not null)
+{
+    var missing = ShopifyStoreConfig.RequiredScopes(Operation).Where(s => !HasScope(s)).ToList();
+    <span class="text-sm text-muted">
+        Conexion correcta: @_check.ShopName (@_check.ShopDomain, @_check.Currency).
+        @if (missing.Count == 0)
+        {
+            <text>La app tiene los permisos que necesita esta operacion.</text>
+        }
+    </span>
+    @if (missing.Count > 0)
+    {
+        <span class="text-sm" style="color:var(--warning, #f59e0b);">
+            Faltan permisos para esta operacion: @string.Join(", ", missing). Anadelos a la app en el Dev Dashboard de Shopify y reinstalala.
+        </span>
+    }
+}
+@if (_testError is not null)
+{
+    <span class="text-sm" style="color:var(--danger, #e53935);">@_testError</span>
+}
+
+@switch (Operation)
+{
+    case ShopifyStoreConfig.Products:
+        <div class="form-row">
+            <div class="form-group">
+                <label>Buscar <span class="text-sm text-muted">(sintaxis de Shopify; vacio = la primera linea de la entrada)</span></label>
+                <input type="text" @bind="Config.Query" @bind:after="Changed" placeholder="tag:verano vendor:Acme {{tematica}}" />
+            </div>
+            <div class="form-group">
+                <label>Estado</label>
+                <select @bind="Config.Status" @bind:after="Changed">
+                    @foreach (var (value, label) in ShopifyStoreConfig.ProductStatusFilterOptions)
+                    {
+                        <option value="@value">@label</option>
+                    }
+                </select>
+            </div>
+        </div>
+        break;
+
+    case ShopifyStoreConfig.Orders:
+        <div class="form-row">
+            <div class="form-group">
+                <label>Estado de pago</label>
+                <select @bind="Config.FinancialStatus" @bind:after="Changed">
+                    @foreach (var (value, label) in ShopifyStoreConfig.FinancialStatusOptions)
+                    {
+                        <option value="@value">@label</option>
+                    }
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Estado de envio</label>
+                <select @bind="Config.FulfillmentStatus" @bind:after="Changed">
+                    @foreach (var (value, label) in ShopifyStoreConfig.FulfillmentStatusOptions)
+                    {
+                        <option value="@value">@label</option>
+                    }
+                </select>
+            </div>
+        </div>
+        @PeriodFields(7)
+        @QueryField("tag:mayorista channel:web")
+        break;
+
+    case ShopifyStoreConfig.Sales:
+        <div class="form-group">
+            <label>Desglose</label>
+            <select @bind="Config.GroupBy" @bind:after="Changed">
+                @foreach (var (value, label) in ShopifyStoreConfig.GroupByOptions)
+                {
+                    <option value="@value">@label</option>
+                }
+            </select>
+        </div>
+        @PeriodFields(30)
+        @QueryField("channel:web")
+        <span class="text-sm text-muted">
+            Cuenta los pedidos del periodo (sin los de prueba ni los cancelados). "Maximo de resultados" es el
+            numero de pedidos que se leen. Mas de 60 dias atras necesita el permiso <code>read_all_orders</code>.
+        </span>
+        break;
+
+    case ShopifyStoreConfig.Customers:
+        <div class="form-group">
+            <label>Buscar <span class="text-sm text-muted">(vacio = la primera linea de la entrada)</span></label>
+            <input type="text" @bind="Config.Query" @bind:after="Changed" placeholder="country:Spain orders_count:>2 tag:vip" />
+        </div>
+        break;
+
+    case ShopifyStoreConfig.Inventory:
+        <div class="form-row">
+            <div class="form-group">
+                <label>SKUs <span class="text-sm text-muted">(opcional, uno por linea; vacio = todos)</span></label>
+                <textarea @bind="Config.Skus" @bind:after="Changed" rows="3" placeholder="@SkusPlaceholder"></textarea>
+                <span class="text-sm text-muted">Si conectas un modulo delante, tambien se usan los SKUs que envie.</span>
+            </div>
+            <div class="form-group">
+                <label>Avisar con stock de</label>
+                <input type="number" min="0" @bind="Config.LowStockThreshold" @bind:after="Changed" placeholder="5" />
+                <span class="text-sm text-muted">unidades o menos</span>
+            </div>
+        </div>
+        @QueryField("product_status:ACTIVE vendor:Acme")
+        break;
+
+    case ShopifyStoreConfig.Collections:
+        @QueryField("collection_type:smart")
+        break;
+
+    case ShopifyStoreConfig.ProductCreate:
+    case ShopifyStoreConfig.ProductUpdate:
+        var isUpdate = Operation == ShopifyStoreConfig.ProductUpdate;
+        @if (isUpdate)
+        {
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Handle del producto</label>
+                    <input type="text" @bind="Config.Handle" @bind:after="Changed" placeholder="botella-termica" />
+                </div>
+                <div class="form-group">
+                    <label>o SKU de una variante</label>
+                    <input type="text" @bind="Config.Sku" @bind:after="Changed" placeholder="MI-SKU-001" />
+                </div>
+            </div>
+            <span class="text-sm text-muted">Con SKU, el precio solo cambia en esa variante; sin SKU, en todas las del producto.</span>
+        }
+        <div class="form-group">
+            <label>Titulo</label>
+            <input type="text" @bind="Config.Title" @bind:after="Changed" placeholder="@(isUpdate ? "Sin cambios" : "Botella termica 500 ml")" />
+        </div>
+        <div class="form-group">
+            <label>Descripcion <span class="text-sm text-muted">(HTML)</span></label>
+            <textarea @bind="Config.DescriptionHtml" @bind:after="Changed" rows="3" placeholder="@(isUpdate ? "Sin cambios" : "<p>...</p>")"></textarea>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Precio</label>
+                <input type="text" inputmode="decimal" @bind="Config.Price" @bind:after="Changed" placeholder="@(isUpdate ? "Sin cambios" : "19.99")" />
+            </div>
+            <div class="form-group">
+                <label>Precio antes <span class="text-sm text-muted">(tachado; 0 = quitar)</span></label>
+                <input type="text" inputmode="decimal" @bind="Config.CompareAtPrice" @bind:after="Changed" placeholder="Opcional" />
+            </div>
+            @if (!isUpdate)
+            {
+                <div class="form-group">
+                    <label>SKU</label>
+                    <input type="text" @bind="Config.Sku" @bind:after="Changed" placeholder="Opcional" />
+                </div>
+            }
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Proveedor</label>
+                <input type="text" @bind="Config.Vendor" @bind:after="Changed" placeholder="@(isUpdate ? "Sin cambios" : "Opcional")" />
+            </div>
+            <div class="form-group">
+                <label>Tipo de producto</label>
+                <input type="text" @bind="Config.ProductType" @bind:after="Changed" placeholder="@(isUpdate ? "Sin cambios" : "Opcional")" />
+            </div>
+            <div class="form-group">
+                <label>Estado</label>
+                <select @bind="Config.Status" @bind:after="Changed">
+                    @foreach (var (value, label) in ShopifyStoreConfig.ProductStatusOptions)
+                    {
+                        <option value="@value">@(value == "" && !isUpdate ? "Borrador (por defecto)" : label)</option>
+                    }
+                </select>
+            </div>
+        </div>
+        <div class="form-group">
+            <label>Etiquetas <span class="text-sm text-muted">(separadas por comas; @(isUpdate ? "sustituyen a las actuales" : "opcional"))</span></label>
+            <input type="text" @bind="Config.Tags" @bind:after="Changed" placeholder="@(isUpdate ? "Sin cambios" : "verano, novedad")" />
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Titulo SEO</label>
+                <input type="text" @bind="Config.SeoTitle" @bind:after="Changed" placeholder="@(isUpdate ? "Sin cambios" : "Opcional")" />
+            </div>
+            <div class="form-group">
+                <label>Meta descripcion</label>
+                <input type="text" @bind="Config.SeoDescription" @bind:after="Changed" placeholder="@(isUpdate ? "Sin cambios" : "Opcional")" />
+            </div>
+        </div>
+        <span class="text-sm text-muted">
+            Tambien puede llegar por la entrada un JSON (o una lista, o <code>{"products": [...]}</code>) con
+            @(isUpdate ? "handle, id o sku y " : "")<code>title</code>, <code>description</code> o <code>descriptionHtml</code>,
+            <code>price</code>, <code>compareAtPrice</code>, <code>sku</code>, <code>vendor</code>, <code>productType</code>,
+            <code>tags</code>, <code>status</code>, <code>seoTitle</code> y <code>seoDescription</code>, por ejemplo el que
+            genera un modulo de Texto. Lo que traiga manda sobre estos campos.
+        </span>
+        @ApplyField(isUpdate ? "Guardar los cambios en la tienda" : "Crear los productos en la tienda",
+            isUpdate ? "Sin marcar, solo se muestra el antes y el despues de cada producto." : "Sin marcar, solo se muestra lo que se crearia.")
+        break;
+
+    case ShopifyStoreConfig.DiscountCreate:
+        <div class="form-row">
+            <div class="form-group">
+                <label>Codigo <span class="text-sm text-muted">(vacio = la primera linea de la entrada)</span></label>
+                <input type="text" @bind="Config.Code" @bind:after="Changed" placeholder="VERANO20" />
+            </div>
+            <div class="form-group">
+                <label>Nombre interno</label>
+                <input type="text" @bind="Config.DiscountTitle" @bind:after="Changed" placeholder="Igual que el codigo" />
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Tipo</label>
+                <select @bind="Config.ValueType" @bind:after="Changed">
+                    @foreach (var (value, label) in ShopifyStoreConfig.ValueTypeOptions)
+                    {
+                        <option value="@value">@label</option>
+                    }
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Valor</label>
+                <input type="text" inputmode="decimal" @bind="Config.Value" @bind:after="Changed" placeholder="@(Config.ValueType == "amount" ? "10.00" : "20")" />
+            </div>
+            <div class="form-group">
+                <label>Pedido minimo</label>
+                <input type="text" inputmode="decimal" @bind="Config.MinimumSubtotal" @bind:after="Changed" placeholder="Sin minimo" />
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Desde <span class="text-sm text-muted">(AAAA-MM-DD)</span></label>
+                <input type="text" @bind="Config.StartDate" @bind:after="Changed" placeholder="Ahora" />
+            </div>
+            <div class="form-group">
+                <label>Hasta</label>
+                <input type="text" @bind="Config.EndDate" @bind:after="Changed" placeholder="Sin fin" />
+            </div>
+            <div class="form-group">
+                <label>Usos maximos</label>
+                <input type="number" min="1" @bind="Config.UsageLimit" @bind:after="Changed" placeholder="Sin limite" />
+            </div>
+        </div>
+        <label class="form-check">
+            <input type="checkbox" @bind="Config.OncePerCustomer" @bind:after="Changed" />
+            Una vez por cliente
+        </label>
+        <span class="text-sm text-muted">Se aplica a todos los productos y a todos los clientes.</span>
+        @ApplyField("Crear el descuento en la tienda", "Sin marcar, solo se muestra el descuento que se crearia.")
+        break;
+
+    case ShopifyStoreConfig.GraphQl:
+        <div class="form-group">
+            <label>Consulta GraphQL <span class="text-sm text-muted">(Admin API @ApiVersion; vacio = la que envie la entrada)</span></label>
+            <textarea @bind="Config.GraphQlQuery" @bind:after="Changed" rows="8" style="font-family:monospace;"
+                      placeholder="@GraphQlPlaceholder"></textarea>
+        </div>
+        <div class="form-group">
+            <label>Variables <span class="text-sm text-muted">(JSON, opcional)</span></label>
+            <textarea @bind="Config.Variables" @bind:after="Changed" rows="2" style="font-family:monospace;" placeholder="@VariablesPlaceholder"></textarea>
+        </div>
+        <span class="text-sm text-muted">La salida es el JSON de <code>data</code> tal cual lo devuelve Shopify.</span>
+        @ApplyField("Permitir mutaciones", "Sin marcar, una mutacion (que cambia la tienda) no se ejecuta y el modulo falla.")
+        break;
+}
+
+@if (Operation != ShopifyStoreConfig.GraphQl)
+{
+    <div class="form-row">
+        <div class="form-group">
+            <label>Formato de salida</label>
+            <select @bind="Config.OutputFormat" @bind:after="Changed">
+                @foreach (var (value, label) in ShopifyStoreConfig.OutputFormatOptions)
+                {
+                    <option value="@value">@label</option>
+                }
+            </select>
+        </div>
+        @if (Operation != ShopifyStoreConfig.DiscountCreate)
+        {
+            <div class="form-group">
+                <label>Maximo de resultados <span class="text-sm text-muted">(@MaxHint)</span></label>
+                <input type="number" min="1" max="2500" @bind="Config.MaxResults" @bind:after="Changed" placeholder="@DefaultMax" />
+            </div>
+        }
+    </div>
+}
+
+@code {
+    // Blazor no decodifica entidades HTML en atributos: los saltos de linea van como caracteres reales.
+    private const string SkusPlaceholder = "MI-SKU-001\nMI-SKU-002";
+    private const string GraphQlPlaceholder = "query {\n  shop { name }\n  products(first: 5) { nodes { title handle } }\n}";
+    private const string ApiVersion = "2026-10";
+    private const string VariablesPlaceholder = "{\"first\": 10}";
+
+    [Parameter, EditorRequired] public ShopifyStoreConfig Config { get; set; } = new();
+
+    /// <summary>Operacion elegida (el "modelo" del modulo, p. ej. "shopify-orders").</summary>
+    [Parameter] public string? Operation { get; set; }
+
+    [Parameter] public EventCallback OnChange { get; set; }
+
+    private List<ShopifyConnectionResponse> _connections = [];
+    private bool _connectionsLoaded;
+    private ShopifyConnectionCheckDto? _check;
+    private string? _testError;
+    private bool _testing;
+
+    /// <summary>Conexion a comprobar: la elegida o, si solo hay una, esa.</summary>
+    private Guid? CheckTarget =>
+        Guid.TryParse(Config.ConnectionId, out var id) ? id
+        : _connections.Count == 1 ? _connections[0].Id
+        : null;
+
+    private string DefaultMax => Operation switch
+    {
+        ShopifyStoreConfig.Sales => "1000",
+        ShopifyStoreConfig.Inventory => "250",
+        ShopifyStoreConfig.ProductCreate or ShopifyStoreConfig.ProductUpdate => "20",
+        _ => "100",
+    };
+
+    private string MaxHint => ShopifyStoreConfig.IsWrite(Operation) ? "productos por ejecucion, hasta 50" : "1 - 2500";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _connections = await Api.GetShopifyConnectionsAsync();
+        }
+        catch
+        {
+            _connections = [];
+        }
+        _connectionsLoaded = true;
+    }
+
+    private bool HasScope(string scope) =>
+        _check!.Scopes.Contains(scope)
+        // Un permiso de escritura incluye el de lectura del mismo recurso.
+        || (scope.StartsWith("read_") && _check.Scopes.Contains("write_" + scope[5..]));
+
+    private RenderFragment PeriodFields(int defaultDays) => __builder =>
+    {
+        <div class="form-row">
+            <div class="form-group">
+                <label>Ultimos dias <span class="text-sm text-muted">(si no hay fechas)</span></label>
+                <input type="number" min="1" max="3650" @bind="Config.Days" @bind:after="Changed" placeholder="@defaultDays" />
+            </div>
+            <div class="form-group">
+                <label>Desde <span class="text-sm text-muted">(AAAA-MM-DD, opcional)</span></label>
+                <input type="text" @bind="Config.StartDate" @bind:after="Changed" placeholder="2026-01-01" />
+            </div>
+            <div class="form-group">
+                <label>Hasta</label>
+                <input type="text" @bind="Config.EndDate" @bind:after="Changed" placeholder="Hoy" />
+            </div>
+        </div>
+    };
+
+    private RenderFragment QueryField(string placeholder) => __builder =>
+    {
+        <div class="form-group">
+            <label>Filtro adicional <span class="text-sm text-muted">(opcional, sintaxis de busqueda de Shopify)</span></label>
+            <input type="text" @bind="Config.Query" @bind:after="Changed" placeholder="@placeholder" />
+        </div>
+    };
+
+    private RenderFragment ApplyField(string label, string help) => __builder =>
+    {
+        <div class="form-group" style="margin-top:0.5rem;">
+            <label class="form-check">
+                <input type="checkbox" @bind="Config.ApplyChanges" @bind:after="Changed" />
+                <strong>@label</strong>
+            </label>
+            <span class="text-sm text-muted">@help</span>
+        </div>
+    };
+
+    private async Task ConnectionChanged()
+    {
+        _check = null;
+        _testError = null;
+        await Changed();
+    }
+
+    private async Task TestConnection()
+    {
+        if (CheckTarget is not { } id) return;
+        _testing = true;
+        _testError = null;
+        _check = null;
+        try
+        {
+            var (check, error) = await Api.CheckShopifyConnectionAsync(id);
+            _check = check;
+            _testError = error;
+        }
+        catch (Exception ex)
+        {
+            _testError = $"Error de conexion: {ex.Message}";
+        }
+        _testing = false;
+    }
+
+    private Task Changed() => OnChange.InvokeAsync();
+}

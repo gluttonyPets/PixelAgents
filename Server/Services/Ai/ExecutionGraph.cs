@@ -383,6 +383,7 @@ public class ExecutionGraph
             "StaticText" => ("output_text", "text"),
             Handlers.SearchConsoleModuleHandler.Type => ("output_text", "text"),
             Handlers.AmazonSellerModuleHandler.Type => (Handlers.AmazonSellerModuleHandler.OutputPort, "text"),
+            Handlers.ShopifyStoreModuleHandler.Type => (Handlers.ShopifyStoreModuleHandler.OutputPort, "text"),
             "FileUpload" => ("output_file", "any"),
             FileDirectoryIndex.ModuleType => (FileDirectoryIndex.OutputPort, "text"),
             "Start" => ("output_prompt", "text"),

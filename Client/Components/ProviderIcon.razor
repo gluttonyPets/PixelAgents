@@ -1,6 +1,6 @@
 @* Componente que muestra el logotipo oficial de cada proveedor de IA como SVG inline.
    Uso: <ProviderIcon Provider="OpenAI" Size="16" />
-   Proveedores soportados: OpenAI, Anthropic, Google (y SearchConsole, GoogleDrive), xAI, LeonardoAI, ElevenLabs, Canva, AmazonSeller, System *@
+   Proveedores soportados: OpenAI, Anthropic, Google (y SearchConsole, GoogleDrive), xAI, LeonardoAI, ElevenLabs, Canva, AmazonSeller, Shopify, System *@
 
 @switch (Provider)
 {
@@ -85,6 +85,11 @@
     case "AmazonSeller":
         @* Amazon Seller: icono de Bootstrap Icons en el naranja de la marca *@
         <i class="bi bi-amazon provider-logo" style="font-size:@(Size)px; line-height:1; color:#ff9900;" aria-label="Amazon Seller"></i>
+        break;
+
+    case "Shopify":
+        @* Shopify: icono de Bootstrap Icons en el verde de la marca *@
+        <i class="bi bi-bag-fill provider-logo" style="font-size:@(Size)px; line-height:1; color:#95bf47;" aria-label="Shopify"></i>
         break;
 
     default:

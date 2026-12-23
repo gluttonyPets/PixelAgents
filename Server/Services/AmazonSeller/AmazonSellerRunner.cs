@@ -5,7 +5,7 @@ namespace Server.Services.AmazonSeller;
 /// <summary>Resultado de ejecutar una operacion: la tabla y, en los informes, el documento completo.</summary>
 public sealed class AmazonSellerRunResult
 {
-    public required AmazonSellerTable Table { get; init; }
+    public required ResultTable Table { get; init; }
     public required string Title { get; init; }
     public List<string> Warnings { get; } = [];
     /// <summary>Informes: el documento tal cual lo genera Amazon (nombre, bytes, content type).</summary>
@@ -224,7 +224,7 @@ public class AmazonSellerRunner
         if (_o.ReportType == "GET_SALES_AND_TRAFFIC_REPORT" && isJson)
             result = new() { Table = AmazonSellerParsers.ParseSalesAndTraffic(text, _o.MaxResults), Title = Title(label) };
         else if (isJson)
-            result = new() { Table = new AmazonSellerTable("Informe"), Title = Title(label), RawContent = text };
+            result = new() { Table = new ResultTable("Informe"), Title = Title(label), RawContent = text };
         else
             result = new() { Table = AmazonSellerParsers.ParseTsvReport(text, _o.MaxResults), Title = Title(label) };
 

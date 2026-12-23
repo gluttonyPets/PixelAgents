@@ -207,6 +207,10 @@ else if (ModuleType == AmazonSellerConfig.ModuleType)
 {
     <AmazonSellerConfigEditor Config="Draft.AmazonSeller" Operation="@Model" ApiKeyId="@ApiKeyId" OnChange="Changed" />
 }
+else if (ModuleType == ShopifyStoreConfig.ModuleType)
+{
+    <ShopifyStoreConfigEditor Config="Draft.Shopify" Operation="@Model" OnChange="Changed" />
+}
 else if (ModuleType == "StaticText")
 {
     <div class="form-group">

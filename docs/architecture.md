@@ -486,6 +486,7 @@ export del pipeline, `pipelineEditor.downloadText` guarda el fichero.
 | ShopifyBlog   | ShopifyBlogModuleHandler   | Publica un articulo de blog en Shopify (titulo, cuerpo, extracto, slug, SEO e imagen destacada via `input_image`, que se sube a Shopify con `stagedUploadsCreate` y requiere el scope `write_files`). El cuerpo acepta HTML con CSS (inline o `<style>`): si el contenido contiene cualquier etiqueta HTML se envia intacto sin escapar; el texto plano se convierte en parrafos. Publica **visible** por defecto (desmarcar "Publicar" en el nodo lo deja como borrador). Devuelve en la salida y en `metadata` la URL del articulo en el admin (`adminUrl`, sirve para borradores) y la URL publica de la tienda (`publicUrl`). Con `mode=update` modifica un articulo existente: la conexion de entrada debe tener un formato con el campo `url` (`ShopifyUpdateFormat`) y el articulo sale de ese campo del JSON de entrada; solo los campos con valor, conserva handle y estado de publicacion, y guarda la version anterior como archivo de la ejecucion |
 | SearchConsole | SearchConsoleModuleHandler | Descarga datos de Search Analytics de Google Search Console (clics, impresiones, CTR, posicion) con los parametros del modulo (ver seccion propia) |
 | AmazonSeller  | AmazonSellerModuleHandler  | Consulta o actualiza la cuenta de Amazon Seller con la Selling Partner API; la operacion es el modelo del modulo (ver seccion propia) |
+| Shopify       | ShopifyStoreModuleHandler  | Consulta o gestiona la tienda Shopify con la Admin GraphQL API; la operacion es el modelo del modulo (ver seccion propia) |
 
 ### Configuracion de un modulo: crear y editar
 
@@ -632,7 +633,73 @@ validacion), `AmazonSellerRequests` (rutas y cuerpos), `AmazonSellerParsers`
 (respuestas a filas), `AmazonSellerRunner` (paginacion, sondeo, flujo de cada
 operacion) y `AmazonSellerService` (HTTP, token, reintentos). Cliente en
 `AmazonSellerConfig` y `AmazonSellerConfigEditor`. Tests en
-`Server.Tests/AmazonSeller`.
+`Server.Tests/AmazonSeller`. La tabla de resultados (`ResultTable`, en
+`Server/Services/Common/`) es comun con el modulo Shopify.
+
+### Modulo Shopify (Admin GraphQL API)
+
+Igual que Amazon Seller: un unico tipo de modulo, `Shopify`, con una
+**operacion por "modelo"**. En "Nuevo modulo" se elige el proveedor "Shopify" y
+despues la operacion.
+
+| Operacion (modelo) | Que hace | Permisos (scopes) | Entrada (opcional) |
+|---|---|---|---|
+| `shopify-products` | Productos: estado, tipo, proveedor, precio, stock, variantes, etiquetas, URL | `read_products` | Texto a buscar |
+| `shopify-orders` | Pedidos del periodo: cliente, pago, envio, unidades, total, productos | `read_orders` | - |
+| `shopify-customers` | Clientes: email, marketing, pedidos, gasto, pais, etiquetas | `read_customers` | Texto a buscar |
+| `shopify-inventory` | Stock por variante y SKU, con aviso de agotados y stock bajo | `read_products`, `read_inventory` | SKUs |
+| `shopify-collections` | Colecciones y numero de productos | `read_products` | - |
+| `shopify-sales` | Ventas del periodo (sin pedidos de prueba ni cancelados): ingresos, ticket medio, descuentos, reembolsos, por producto o por dia | `read_orders` | - |
+| `shopify-product-create` | Crea productos (`productCreate` + precio/SKU con `productVariantsBulkUpdate`); por defecto como borrador | `write_products` | JSON de producto(s) |
+| `shopify-product-update` | Cambia titulo, descripcion, proveedor, tipo, etiquetas, estado, SEO o precio; el modo prueba lista el antes y el despues | `write_products` | JSON con `handle`, `id` o `sku` y los cambios |
+| `shopify-discount-create` | Crea un codigo de descuento (`discountCodeBasicCreate`): porcentaje o importe, fechas, usos, una vez por cliente, pedido minimo | `write_discounts` | Codigo |
+| `shopify-graphql` | Consulta libre de la Admin API; la salida es el JSON de `data` | los que pida | La consulta |
+
+- **Credencial**: una conexion de Shopify (la misma del blog, en
+  `/configuracion/shopify`), no una API key. La config `connectionId` elige
+  una; vacia, se usa la asignada al proyecto. `ShopifyService.OpenSessionAsync`
+  pide el token (client credentials) una vez por ejecucion y devuelve una
+  `ShopifyAdminSession`. En el formulario, "Probar conexion"
+  (`GET /api/shopify-connections/{id}/check`) muestra la tienda y avisa de los
+  scopes que le faltan a la app para la operacion elegida. Pedidos y ventas de
+  mas de 60 dias necesitan ademas `read_all_orders`.
+- **Version**: el modulo usa la Admin API `2026-10`
+  (`ShopifyAdminSession.ApiVersion`). El blog sigue en la suya
+  (`ShopifyService.ApiVersion`).
+- **Nodo**: fuente de datos con un puerto de entrada opcional `input_data`; sin
+  nada conectado arranca solo. Los JSON de producto pueden llegar sueltos, en
+  lista, como `{"products": [...]}` o dentro de un bloque ```json``` (lo normal
+  en un modulo de Texto), con `title`, `description` (texto, se pasa a HTML) o
+  `descriptionHtml`, `price`, `compareAtPrice`, `sku`, `vendor`,
+  `productType`, `tags`, `status`, `seoTitle`/`seoDescription` (o `seo`
+  anidado) y, al actualizar, `handle`, `id` o `sku`. Lo que traiga manda sobre
+  la configuracion. Al actualizar, con `sku` el precio solo cambia en esa
+  variante; sin el, en todas las del producto.
+- **Parametros comunes**: `outputFormat` (`table`, `json`, `csv`; la consulta
+  libre siempre JSON), `maxResults` (1-2500; por defecto 100, 250 en
+  inventario, 1000 pedidos leidos en ventas; las escrituras, como mucho 50),
+  `query` (filtro en la sintaxis de busqueda de Shopify, se suma a los demas),
+  `days` o `startDate`/`endDate` en pedidos y ventas. El resto depende de la
+  operacion (`status`, `financialStatus`, `fulfillmentStatus`, `skus`,
+  `lowStockThreshold`, `groupBy`, `code`, `valueType`, `value`, `usageLimit`,
+  `oncePerCustomer`, `minimumSubtotal`, `graphql`, `variables`...). Todos
+  admiten `{{variables}}`.
+- **Escritura segura**: crear o actualizar productos y crear descuentos van en
+  modo prueba salvo `applyChanges`: describen lo que harian y no llaman a
+  ninguna mutacion. En la consulta libre, una mutacion sin `applyChanges` hace
+  fallar el modulo.
+- **Limites de Shopify**: los tamanos de pagina mantienen cada llamada por
+  debajo del coste maximo (1000 puntos); los `THROTTLED`, 429 y 5xx se
+  reintentan con espera. En pedidos y ventas se leen las 10 primeras lineas de
+  cada pedido; si hay mas, se avisa (los totales del pedido siempre cuadran).
+
+Codigo en `Server/Services/ShopifyStore/`: `ShopifyStoreConfig` (operaciones,
+parametros y validacion), `ShopifyStoreQueries` (operaciones GraphQL, busquedas
+y entradas de las mutaciones), `ShopifyStoreParsers` (respuestas a filas y
+resumen de ventas), `ShopifyStoreRunner` (paginacion y flujo de cada operacion)
+y `ShopifyAdminSession` (HTTP, reintentos, errores). Cliente en
+`ShopifyStoreConfig` y `ShopifyStoreConfigEditor`. Tests en
+`Server.Tests/ShopifyStore`.
 
 ### Modulo Imagen: varias imagenes son varias llamadas
 

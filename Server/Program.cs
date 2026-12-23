@@ -93,6 +93,7 @@ builder.Services.AddTransient<IModuleHandler, PublishModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, ShopifyBlogModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, SearchConsoleModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, AmazonSellerModuleHandler>();
+builder.Services.AddTransient<IModuleHandler, ShopifyStoreModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, SubProjectModuleHandler>();
 builder.Services.AddHttpClient<Server.Services.Shopify.ShopifyService>();
 builder.Services.AddHttpClient<Server.Services.SearchConsole.SearchConsoleService>();
@@ -4766,6 +4767,39 @@ app.MapGet("/api/search-console/sites", async (
         return Results.Ok(sites);
     }
     catch (Server.Services.SearchConsole.SearchConsoleException ex)
+    {
+        return Results.BadRequest(new { error = ex.Message });
+    }
+}).RequireAuthorization();
+
+// ==================== Shopify (modulo de tienda) ====================
+
+// Comprueba una conexion de Shopify: nombre y moneda de la tienda y permisos (scopes)
+// concedidos a la app. El modulo Shopify lo usa para avisar de los que faltan.
+app.MapGet("/api/shopify-connections/{id:guid}/check", async (
+    Guid id, HttpContext ctx, UserManager<ApplicationUser> um, ITenantDbContextFactory factory,
+    Server.Services.Shopify.ShopifyService shopify) =>
+{
+    await using var db = await ResolveTenantDb(ctx, um, factory);
+    if (db is null) return Results.Unauthorized();
+
+    var conn = await db.ShopifyConnections.FindAsync(id);
+    if (conn is null) return Results.NotFound(new { error = "La conexion de Shopify no existe." });
+
+    try
+    {
+        var session = await shopify.OpenSessionAsync(conn.ShopDomain, conn.ClientId, conn.ClientSecret, ctx.RequestAborted);
+        var data = await session.ExecuteAsync(
+            "query { shop { name currencyCode myshopifyDomain } currentAppInstallation { accessScopes { handle } } }",
+            null, ctx.RequestAborted);
+        var shop = data.GetProperty("shop");
+        var scopes = data.GetProperty("currentAppInstallation").GetProperty("accessScopes").EnumerateArray()
+            .Select(s => s.GetProperty("handle").GetString() ?? "").Where(s => s != "").OrderBy(s => s).ToList();
+        return Results.Ok(new ShopifyConnectionCheckDto(
+            shop.GetProperty("name").GetString() ?? "", shop.GetProperty("myshopifyDomain").GetString() ?? conn.ShopDomain,
+            shop.GetProperty("currencyCode").GetString() ?? "", scopes));
+    }
+    catch (Exception ex) when (ex is Server.Services.ShopifyStore.ShopifyStoreException or HttpRequestException or TimeoutException)
     {
         return Results.BadRequest(new { error = ex.Message });
     }

@@ -332,6 +332,9 @@ public record UpdateProjectModuleRequest(string? StepName, string? Configuration
     // ── Blog de Shopify (para seleccionar el destino en el nodo) ──
     public record ShopifyBlogDto(string Id, string Title, string? Handle);
 
+    // ── Comprobacion de una conexion de Shopify (modulo Shopify) ──
+    public record ShopifyConnectionCheckDto(string ShopName, string ShopDomain, string Currency, List<string> Scopes);
+
     // ── Asignacion de conexiones a un proyecto ──
     public record ProjectConnectionsDto(Guid? InstagramConnectionId, Guid? TikTokConnectionId,
         Guid? PinterestConnectionId, Guid? ThreadsConnectionId, Guid? TelegramConnectionId,

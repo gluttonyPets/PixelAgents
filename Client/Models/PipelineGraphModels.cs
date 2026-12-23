@@ -309,6 +309,14 @@ public static class ModulePortRegistry
                 ports.Add(new("output_text", "Datos", PortDataType.Text, isInput: false));
                 break;
 
+            case ShopifyStoreConfig.ModuleType:
+                // Fuente de datos de la tienda. La entrada es opcional: segun la operacion
+                // aporta la busqueda, SKUs, el JSON de un producto, un codigo de descuento o
+                // la consulta GraphQL. Sin ella conectada el nodo arranca solo.
+                ports.Add(new("input_data", "Entrada", PortDataType.Text, isInput: true, isRequired: false, allowMultiple: true));
+                ports.Add(new("output_text", "Datos", PortDataType.Text, isInput: false));
+                break;
+
             case AmazonSellerConfig.ModuleType:
                 // Fuente de datos de la SP-API. La entrada es opcional: segun la operacion
                 // aporta ASINs, SKUs, IDs de pedido, palabras clave o el JSON de cambios de
@@ -368,6 +376,7 @@ public static class ModulePortRegistry
         "StaticText" => "bi-fonts",
         "SearchConsole" => "bi-graph-up",
         AmazonSellerConfig.ModuleType => "bi-amazon",
+        ShopifyStoreConfig.ModuleType => "bi-bag",
         "Start" => "bi-play-circle",
         "SubProject" => "bi-diagram-2",
         _ => "bi-gear"
@@ -407,6 +416,7 @@ public static class ModulePortRegistry
         "StaticText" => "#5c6bc0",
         "SearchConsole" => "#4285f4",
         AmazonSellerConfig.ModuleType => "#ff9900",
+        ShopifyStoreConfig.ModuleType => "#95bf47",
         "Start" => "#43a047",
         "SubProject" => "#3f51b5",
         _ => "#888"
