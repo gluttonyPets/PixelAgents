@@ -335,6 +335,10 @@ public record UpdateProjectModuleRequest(string? StepName, string? Configuration
     // ── Comprobacion de una conexion de Shopify (modulo Shopify) ──
     public record ShopifyConnectionCheckDto(string ShopName, string ShopDomain, string Currency, List<string> Scopes);
 
+    // ── Modulo Shopify: acciones, instrucciones para la IA y formato de la entrada ──
+    public record ShopifyActionDto(string Id, string Label, string Group, bool IsWrite, string Scopes, string Description);
+    public record ShopifyModuleSpecDto(List<ShopifyActionDto> Actions, List<string> Allowed, string Instructions, string Format);
+
     // ── Asignacion de conexiones a un proyecto ──
     public record ProjectConnectionsDto(Guid? InstagramConnectionId, Guid? TikTokConnectionId,
         Guid? PinterestConnectionId, Guid? ThreadsConnectionId, Guid? TelegramConnectionId,

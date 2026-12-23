@@ -55,16 +55,18 @@ public sealed class ResultTable
     private static string Cell(string value) =>
         value.Replace("|", "/").Replace("\r", " ").Replace("\n", " ").Trim();
 
+    /// <summary>La tabla como objeto serializable (titulo, numero de filas, resumen y filas).</summary>
+    public Dictionary<string, object> ToPayload(string title) => new()
+    {
+        ["title"] = title,
+        ["rowCount"] = Rows.Count,
+        ["summary"] = Summary,
+        ["rows"] = Rows.Select(r => Columns.ToDictionary(c => c, c => r.GetValueOrDefault(c, ""))).ToList(),
+    };
+
     private string FormatJson(string title)
     {
-        var payload = new Dictionary<string, object>
-        {
-            ["title"] = title,
-            ["rowCount"] = Rows.Count,
-            ["summary"] = Summary,
-            ["rows"] = Rows.Select(r => Columns.ToDictionary(c => c, c => r.GetValueOrDefault(c, ""))).ToList(),
-        };
-        return JsonSerializer.Serialize(payload, new JsonSerializerOptions
+        return JsonSerializer.Serialize(ToPayload(title), new JsonSerializerOptions
         {
             WriteIndented = true,
             Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,

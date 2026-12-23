@@ -177,17 +177,8 @@ public static class ModelCatalog
         new("amazon-listing-update",  "Actualizar listing",    "AmazonSeller", ["AmazonSeller"], ["ecommerce","write"], null),
         new("amazon-review-request",  "Solicitar resena",      "AmazonSeller", ["AmazonSeller"], ["ecommerce","write"], null),
 
-        // ─── Shopify (Admin API): cada operacion es un "modelo" (sin tarifa por llamada) ───
-        new("shopify-products",        "Productos",           "Shopify", ["Shopify"], ["ecommerce","catalog"], null),
-        new("shopify-orders",          "Pedidos",             "Shopify", ["Shopify"], ["ecommerce","sales"], null),
-        new("shopify-customers",       "Clientes",            "Shopify", ["Shopify"], ["ecommerce","customers"], null),
-        new("shopify-inventory",       "Inventario",          "Shopify", ["Shopify"], ["ecommerce","inventory"], null),
-        new("shopify-collections",     "Colecciones",         "Shopify", ["Shopify"], ["ecommerce","catalog"], null),
-        new("shopify-sales",           "Resumen de ventas",   "Shopify", ["Shopify"], ["ecommerce","analytics"], null),
-        new("shopify-product-create",  "Crear producto",      "Shopify", ["Shopify"], ["ecommerce","write"], null),
-        new("shopify-product-update",  "Actualizar producto", "Shopify", ["Shopify"], ["ecommerce","write"], null),
-        new("shopify-discount-create", "Crear descuento",     "Shopify", ["Shopify"], ["ecommerce","pricing","write"], null),
-        new("shopify-graphql",         "Consulta GraphQL",    "Shopify", ["Shopify"], ["ecommerce","advanced"], null),
+        // ─── Shopify (Admin API): un unico modulo que ejecuta la lista de acciones de su entrada (sin tarifa) ───
+        new("shopify-acciones", "Acciones de Shopify", "Shopify", ["Shopify"], ["ecommerce","catalog","sales","write"], null),
 
         // ─── Anthropic: Text ───
         new("claude-opus-4-6",             "Claude Opus 4.6",   "Anthropic", ["Text"],

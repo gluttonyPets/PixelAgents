@@ -310,10 +310,10 @@ public static class ModulePortRegistry
                 break;
 
             case ShopifyStoreConfig.ModuleType:
-                // Fuente de datos de la tienda. La entrada es opcional: segun la operacion
-                // aporta la busqueda, SKUs, el JSON de un producto, un codigo de descuento o
-                // la consulta GraphQL. Sin ella conectada el nodo arranca solo.
-                ports.Add(new("input_data", "Entrada", PortDataType.Text, isInput: true, isRequired: false, allowMultiple: true));
+                // Ejecuta la lista de acciones ({"acciones": [...]}) que le llega por la
+                // entrada, normalmente de un modulo de Texto. La conexion tiene que llevar
+                // el Formato de Shopify (ShopifyStoreConfig.HasActionsField).
+                ports.Add(new(ShopifyStoreConfig.InputPort, "Acciones", PortDataType.Text, isInput: true, isRequired: true));
                 ports.Add(new("output_text", "Datos", PortDataType.Text, isInput: false));
                 break;
 

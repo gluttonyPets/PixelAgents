@@ -50,9 +50,6 @@ public class ModuleNode
         // Amazon Seller es una fuente de datos; si se le conecta una entrada (ASINs,
         // SKUs, pedidos...) espera a recibirla.
         Handlers.AmazonSellerModuleHandler.Type => InputPorts.Count == 0,
-        // Igual el modulo Shopify: fuente de datos que, con una entrada conectada
-        // (busqueda, SKUs, JSON de producto...), espera a recibirla.
-        Handlers.ShopifyStoreModuleHandler.Type => InputPorts.Count == 0,
         _ => false,
     };
 

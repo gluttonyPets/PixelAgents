@@ -86,7 +86,17 @@ public class TextModuleHandler : IModuleHandler
 
         // El orden importa: primero el contrato de la conexion y despues como
         // repartir las imagenes dentro de ese contrato.
-        var preamble = new List<string>(2);
+        var preamble = new List<string>(3);
+
+        // Si detras hay un modulo Shopify, la IA recibe sus instrucciones: que acciones
+        // puede pedir (solo las permitidas en ese modulo) y con que parametros.
+        var shopifyInstructions = ResolveShopifyInstructions(ctx);
+        if (shopifyInstructions.Count > 0 && !string.IsNullOrWhiteSpace(prompt))
+        {
+            preamble.AddRange(shopifyInstructions);
+            await ctx.LogInfoAsync("[Text] Instrucciones del modulo Shopify siguiente anadidas al prompt.");
+        }
+
         if (outgoingFormats.Count > 0 && !string.IsNullOrWhiteSpace(prompt))
             preamble.Add(OutputSchemaHelper.GetOutputFormatInstruction(outgoingFormats));
 
@@ -175,6 +185,21 @@ public class TextModuleHandler : IModuleHandler
     /// imagenes pide el modulo de imagen conectado a su salida. Solo se miran los
     /// destinos directos; con modulos intermedios hay que ponerlo a mano.
     /// </summary>
+    /// <summary>
+    /// Instrucciones (<see cref="Server.Services.ShopifyStore.ShopifyInstructions"/>) de cada modulo
+    /// Shopify conectado a la salida, con las acciones que ese modulo tiene permitidas.
+    /// </summary>
+    private static List<string> ResolveShopifyInstructions(ModuleExecutionContext ctx) =>
+        ctx.Node.OutputPorts
+            .SelectMany(p => p.Connections)
+            .Select(c => c.TargetNode)
+            .Where(n => n is not null && n.ModuleType == ShopifyModuleHandler.Type)
+            .DistinctBy(n => n.ModuleId)
+            .Select(n => Server.Services.ShopifyStore.ShopifyInstructions.For(
+                Server.Services.ShopifyStore.ShopifyActions.AllowedFromJson(n.AiModule.Configuration, n.ProjectModule.Configuration)))
+            .Distinct()
+            .ToList();
+
     private static int ResolvePlannedImageCount(ModuleExecutionContext ctx)
     {
         var configured = ctx.GetConfigInt("imageCount", 0);

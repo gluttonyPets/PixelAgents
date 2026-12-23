@@ -5,15 +5,12 @@ using System.Text.RegularExpressions;
 namespace Server.Services.ShopifyStore;
 
 /// <summary>
-/// Operacion de la Admin API que hace un modulo "Shopify". Es el "modelo" del
-/// modulo (<c>AiModule.ModelName</c>): en el asistente se elige como un modelo de
-/// IA, con una tarjeta por operacion.
+/// Operacion interna del modulo Shopify: cada accion de tienda de
+/// <see cref="ShopifyActions"/> se ejecuta como una de estas, con sus parametros
+/// pasados a claves de configuracion (<see cref="ShopifyStoreConfig.FromConfig"/>).
 /// </summary>
-/// <param name="IsWrite">Cambia algo en la tienda (productos, descuentos, mutaciones).</param>
-/// <param name="Scopes">Permisos de la app de Shopify que necesita la operacion.</param>
-/// <param name="InputHint">Que aprovecha de la entrada, si se conecta un modulo delante.</param>
-public sealed record ShopifyStoreOperation(
-    string Id, string Label, bool IsWrite, string Scopes, string Description, string InputHint);
+/// <param name="IsWrite">Cambia algo en la tienda (productos, descuentos).</param>
+public sealed record ShopifyStoreOperation(string Id, bool IsWrite);
 
 public static class ShopifyStoreOperations
 {
@@ -30,43 +27,16 @@ public static class ShopifyStoreOperations
 
     public static readonly ShopifyStoreOperation[] All =
     [
-        new(Products, "Productos", false, "read_products",
-            "Productos de la tienda: estado, tipo, proveedor, precio, stock total, variantes, etiquetas y URL.",
-            "Texto a buscar (primera linea) si no hay busqueda configurada."),
-        new(Orders, "Pedidos", false, "read_orders (read_all_orders para mas de 60 dias)",
-            "Pedidos del periodo: cliente, estado de pago y de envio, unidades, total y productos.",
-            "No usa la entrada."),
-        new(Customers, "Clientes", false, "read_customers",
-            "Clientes: email, numero de pedidos, gasto total, pais, etiquetas y fecha de alta.",
-            "Texto a buscar (primera linea) si no hay busqueda configurada."),
-        new(Inventory, "Inventario", false, "read_products, read_inventory",
-            "Stock por variante y SKU, con aviso de las agotadas y de las que bajan del umbral.",
-            "SKUs (uno por linea) para limitar la consulta."),
-        new(Collections, "Colecciones", false, "read_products",
-            "Colecciones de la tienda con su numero de productos.",
-            "No usa la entrada."),
-        new(Sales, "Resumen de ventas", false, "read_orders (read_all_orders para mas de 60 dias)",
-            "Ventas del periodo: ingresos, pedidos, ticket medio, descuentos y reembolsos, por producto o por dia.",
-            "No usa la entrada."),
-        new(ProductCreate, "Crear producto", true, "write_products",
-            "Crea uno o varios productos (titulo, descripcion, precio, SKU, etiquetas, SEO). Por defecto como borrador y en modo prueba.",
-            "JSON con los campos del producto (p. ej. el que genera un modulo de Texto)."),
-        new(ProductUpdate, "Actualizar producto", true, "write_products",
-            "Cambia titulo, descripcion, etiquetas, estado, SEO o precio de productos existentes. En modo prueba muestra el antes y el despues.",
-            "JSON con handle, id o sku y los campos a cambiar."),
-        new(DiscountCreate, "Crear descuento", true, "write_discounts",
-            "Crea un codigo de descuento (porcentaje o importe fijo) con fechas, limite de usos y pedido minimo. Por defecto en modo prueba.",
-            "Codigo del descuento (primera linea) si no hay uno configurado."),
-        new(GraphQl, "Consulta GraphQL", false, "los que pida la consulta",
-            "Cualquier consulta de la Admin API de Shopify escrita a mano. Las mutaciones solo se ejecutan con 'Aplicar cambios'.",
-            "La consulta, si no hay una configurada."),
+        new(Products, false), new(Orders, false), new(Customers, false), new(Inventory, false),
+        new(Collections, false), new(Sales, false), new(ProductCreate, true), new(ProductUpdate, true),
+        new(DiscountCreate, true), new(GraphQl, false),
     ];
 
     public static ShopifyStoreOperation? Find(string? id) =>
         All.FirstOrDefault(o => o.Id.Equals(id?.Trim(), StringComparison.OrdinalIgnoreCase));
 }
 
-/// <summary>Parametros de un modulo Shopify ya validados.</summary>
+/// <summary>Parametros de una operacion ya validados.</summary>
 public sealed class ShopifyStoreOptions
 {
     public ShopifyStoreOperation Operation { get; init; } = default!;
@@ -489,8 +459,8 @@ public static class ShopifyStoreConfig
                 description = PlainTextToHtml(plain);
 
             // SEO: plano (seoTitle) o anidado (seo.title).
-            string? seoTitle = Str("seoTitle", "metaTitle");
-            string? seoDescription = Str("seoDescription", "metaDescription");
+            string? seoTitle = Str("seoTitle", "metaTitle", "seo_titulo");
+            string? seoDescription = Str("seoDescription", "metaDescription", "seo_descripcion");
             if (TryGet(item, out var seo, "seo") && seo.ValueKind == JsonValueKind.Object)
             {
                 seoTitle ??= TryGet(seo, out var st, "title") && st.ValueKind == JsonValueKind.String ? NullIfEmpty(st.GetString()) : null;
@@ -504,14 +474,14 @@ public static class ShopifyStoreConfig
                 Sku = Str("sku") ?? defaults.Sku,
                 Title = Str("title", "titulo", "name") ?? defaults.Title,
                 DescriptionHtml = description ?? defaults.DescriptionHtml,
-                Vendor = Str("vendor", "brand", "marca") ?? defaults.Vendor,
+                Vendor = Str("vendor", "brand", "marca", "proveedor") ?? defaults.Vendor,
                 ProductType = Str("productType", "type", "tipo") ?? defaults.ProductType,
                 Tags = Tags() ?? defaults.Tags,
                 Status = Str("status", "estado")?.ToUpperInvariant() ?? defaults.Status,
                 SeoTitle = seoTitle ?? defaults.SeoTitle,
                 SeoDescription = seoDescription ?? defaults.SeoDescription,
                 Price = ParseDecimal(Str("price", "precio")) ?? defaults.Price,
-                CompareAtPrice = ParseDecimal(Str("compareAtPrice", "compare_at_price")) ?? defaults.CompareAtPrice,
+                CompareAtPrice = ParseDecimal(Str("compareAtPrice", "compare_at_price", "precio_comparacion")) ?? defaults.CompareAtPrice,
             });
         }
         return result;
