@@ -865,6 +865,37 @@ Sin acentos ni mayusculas: la comparacion los ignora.</pre>
                         </div>
                     }
 
+                    @if (sel.ModuleType == ShopifyStoreConfig.ModuleType)
+                    {
+                        var shopifyInput = _connections.FirstOrDefault(c => c.ToModuleId == sel.Id && c.ToPort == ShopifyStoreConfig.InputPort);
+                        <div class="inspector-section">
+                            <div class="inspector-section-title">Acciones de Shopify</div>
+                            @if (shopifyInput is null)
+                            {
+                                <div class="alert alert-error" style="font-size:0.75rem; margin-bottom:0.5rem;">
+                                    <i class="bi bi-exclamation-circle"></i>
+                                    Conecta a la entrada "Acciones" el modulo (normalmente de Texto) que decide que hacer en la tienda.
+                                </div>
+                            }
+                            else if (!ShopifyStoreConfig.HasActionsField(shopifyInput.Format))
+                            {
+                                var capturedShopifyInput = shopifyInput;
+                                <div class="alert alert-error" style="font-size:0.75rem; margin-bottom:0.5rem;">
+                                    <i class="bi bi-exclamation-circle"></i>
+                                    La conexion de entrada necesita el Formato de Shopify (un JSON con "acciones").
+                                    <button class="btn btn-sm" style="margin-top:0.35rem;"
+                                            @onclick="() => OpenConnectionFormat(capturedShopifyInput.FromModuleId.ToString(), capturedShopifyInput.FromPort, capturedShopifyInput.ToModuleId.ToString(), capturedShopifyInput.ToPort)">
+                                        Configurar formato
+                                    </button>
+                                </div>
+                            }
+                            <p class="text-sm text-muted" style="margin-bottom:0.5rem;">
+                                <i class="bi bi-info-circle"></i> @ShopifyStoreConfig.HelpText
+                                Las acciones permitidas, la tienda y el modo prueba se configuran en el modulo.
+                            </p>
+                        </div>
+                    }
+
                     @if (sel.ModuleType == "ShopifyBlog")
                     {
                         var shopifyUpdate = GetModuleConfig(sel.Id, "mode", "create") == "update";
@@ -1289,6 +1320,12 @@ Sin acentos ni mayusculas: la comparacion los ignora.</pre>
                 <p class="text-sm text-muted" style="margin-bottom: 0.4rem;">
                     Define el JSON que el modulo origen debe emitir para que el destino pueda leer cada campo en su sitio. Se inyecta como instruccion al prompt del origen y guia al destino en la lectura.
                 </p>
+                @if (_formatEditor.RequiresShopifyActions)
+                {
+                    <p class="text-sm" style="margin-bottom: 0.4rem;">
+                        <strong>Obligatorio: lista "acciones".</strong> @ShopifyStoreConfig.HelpText
+                    </p>
+                }
                 @if (_formatEditor.RequiresUrl)
                 {
                     <p class="text-sm" style="margin-bottom: 0.4rem;">
@@ -1301,6 +1338,10 @@ Sin acentos ni mayusculas: la comparacion los ignora.</pre>
                     <select style="flex:1;" value="@_formatEditor.SelectedTemplate"
                             @onchange="OnFormatTemplateSelected">
                         <option value="">-- Personalizada --</option>
+                        @if (_formatEditor.RequiresShopifyActions)
+                        {
+                            <option value="@ShopifyActionsTemplateKey">Shopify — acciones permitidas</option>
+                        }
                         @foreach (var t in FormatTemplates)
                         {
                             <option value="@t.Key">@t.Label</option>
@@ -1327,8 +1368,8 @@ Sin acentos ni mayusculas: la comparacion los ignora.</pre>
                 }
             </div>
             <div class="modal-footer">
-                <button class="btn btn-sm" @onclick="ClearFormatEditor" disabled="@_formatEditor.RequiresUrl"
-                        title="@(_formatEditor.RequiresUrl ? "Esta conexion necesita formato: el nodo Shopify en modo Modificar lee el campo url" : "Quitar el formato de esta conexion")">Quitar</button>
+                <button class="btn btn-sm" @onclick="ClearFormatEditor" disabled="@(_formatEditor.RequiresUrl || _formatEditor.RequiresShopifyActions)"
+                        title="@(_formatEditor.RequiresUrl ? "Esta conexion necesita formato: el nodo Shopify en modo Modificar lee el campo url" : _formatEditor.RequiresShopifyActions ? "Esta conexion necesita formato: el modulo Shopify lee la lista de acciones" : "Quitar el formato de esta conexion")">Quitar</button>
                 <button class="btn btn-sm" @onclick="PrettyPrintFormat"
                         disabled="@(!_formatEditor.IsValid || string.IsNullOrWhiteSpace(_formatEditor.Draft))"
                         title="Reformatear el JSON con indentacion">
@@ -1624,6 +1665,8 @@ Sin acentos ni mayusculas: la comparacion los ignora.</pre>
         // Destino ShopifyBlog en modo Modificar: el formato es obligatorio y tiene
         // que llevar el campo "url" (ShopifyUpdateFormat).
         public bool RequiresUrl { get; set; }
+        // Destino modulo Shopify: el formato es obligatorio y tiene que llevar "acciones".
+        public bool RequiresShopifyActions { get; set; }
         public Guid FromModuleId { get; set; }
         public string FromPort { get; set; } = "";
         public Guid ToModuleId { get; set; }
@@ -1679,9 +1722,9 @@ Sin acentos ni mayusculas: la comparacion los ignora.</pre>
     [
         new("ai", "bi-cpu", "IA y Texto", ["Text", "Interaction", "Orchestrator"]),
         new("media", "bi-brush", "Generacion", ["Image", "Video", "Audio", "Subtitles", "Design"]),
-        new("search", "bi-search", "Busqueda y Analisis", ["Transcription", "Embeddings", "SearchConsole", "AmazonSeller", "Shopify"]),
+        new("search", "bi-search", "Busqueda y Analisis", ["Transcription", "Embeddings", "SearchConsole", "AmazonSeller"]),
         new("resources", "bi-paperclip", "Recursos", ["FileUpload", "StaticText", "FileDirectory"]),
-        new("control", "bi-sliders", "Control y Salida", ["Scene", "Checkpoint", "Conditional", "Publish", "ShopifyBlog", "Coordinator"]),
+        new("control", "bi-sliders", "Control y Salida", ["Scene", "Checkpoint", "Conditional", "Publish", "Shopify", "ShopifyBlog", "Coordinator"]),
     ];
 
     private void ToggleModulePanel()
@@ -3219,7 +3262,12 @@ Sin acentos ni mayusculas: la comparacion los ignora.</pre>
             RequiresUrl = toModule?.ModuleType == "ShopifyBlog"
                 && toPort == ShopifyUpdateFormat.InputPort
                 && GetModuleConfig(toModule.Id, "mode", "create") == "update",
+            RequiresShopifyActions = toModule?.ModuleType == ShopifyStoreConfig.ModuleType && toPort == ShopifyStoreConfig.InputPort,
         };
+
+        // Destino modulo Shopify sin formato: se rellena con el de sus acciones permitidas.
+        if (_formatEditor.RequiresShopifyActions && string.IsNullOrWhiteSpace(_formatEditor.Draft))
+            _ = FillShopifyActionsFormatAsync(_formatEditor);
 
         // Si el destino es ShopifyBlog y la conexion aun no tiene formato, sugerimos
         // la plantilla de Shopify ya cargada (el usuario puede cambiarla o vaciarla).
@@ -3257,11 +3305,42 @@ Sin acentos ni mayusculas: la comparacion los ignora.</pre>
         if (_formatEditor is null) return;
         var key = e.Value?.ToString() ?? "";
         _formatEditor.SelectedTemplate = key;
+        if (key == ShopifyActionsTemplateKey)
+        {
+            _ = FillShopifyActionsFormatAsync(_formatEditor);
+            return;
+        }
         var tpl = FormatTemplates.FirstOrDefault(t => t.Key == key);
         if (tpl is not null)
         {
             _formatEditor.Draft = tpl.Json;
             ValidateFormatDraft();
+        }
+    }
+
+    private const string ShopifyActionsTemplateKey = "shopify-acciones";
+
+    /// <summary>
+    /// Pone en el editor el formato de la entrada del modulo Shopify destino, con sus
+    /// acciones permitidas (las del nodo o, si no tiene, las del modulo de catalogo).
+    /// </summary>
+    private async Task FillShopifyActionsFormatAsync(FormatEditorState editor)
+    {
+        var node = Modules.FirstOrDefault(m => m.Id == editor.ToModuleId);
+        var catalog = node is null ? null : AvailableModules.FirstOrDefault(m => m.Id == node.AiModuleId);
+        var allowed = ShopifyStoreConfig.ActionsFrom(node?.Configuration, catalog?.Configuration);
+        try
+        {
+            var spec = await Api.GetShopifyModuleSpecAsync(allowed ?? []);
+            if (spec is null || !ReferenceEquals(_formatEditor, editor)) return;
+            editor.Draft = spec.Format;
+            editor.SelectedTemplate = ShopifyActionsTemplateKey;
+            ValidateFormatDraft();
+            await InvokeAsync(StateHasChanged);
+        }
+        catch
+        {
+            // Sin servidor el usuario puede escribir el formato a mano.
         }
     }
 
@@ -3304,10 +3383,12 @@ Sin acentos ni mayusculas: la comparacion los ignora.</pre>
         var draft = (_formatEditor.Draft ?? "").Trim();
         if (string.IsNullOrEmpty(draft))
         {
-            _formatEditor.IsValid = !_formatEditor.RequiresUrl;
+            _formatEditor.IsValid = !_formatEditor.RequiresUrl && !_formatEditor.RequiresShopifyActions;
             _formatEditor.Error = _formatEditor.RequiresUrl
                 ? "Esta conexion necesita un formato con, como minimo, el campo \"url\"."
-                : null;
+                : _formatEditor.RequiresShopifyActions
+                    ? "Esta conexion necesita el formato de Shopify, con la lista \"acciones\"."
+                    : null;
             _formatEditor.ShapeSummary = null;
             return;
         }
@@ -3318,6 +3399,13 @@ Sin acentos ni mayusculas: la comparacion los ignora.</pre>
             {
                 _formatEditor.IsValid = false;
                 _formatEditor.Error = "Falta el campo \"url\": el formato tiene que ser un objeto JSON con \"url\" en el primer nivel.";
+                _formatEditor.ShapeSummary = null;
+                return;
+            }
+            if (_formatEditor.RequiresShopifyActions && !ShopifyStoreConfig.HasActionsField(draft))
+            {
+                _formatEditor.IsValid = false;
+                _formatEditor.Error = "Falta \"acciones\": el formato tiene que ser un objeto JSON con la lista \"acciones\" en el primer nivel.";
                 _formatEditor.ShapeSummary = null;
                 return;
             }

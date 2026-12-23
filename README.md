@@ -493,10 +493,10 @@ Handlers actuales:
   Selling Partner API. La operacion es el "modelo" del modulo: pedidos,
   inventario FBA, catalogo, ofertas y Buy Box, listings, tarifas, finanzas,
   informes, actualizar un listing y solicitar resenas.
-- `Shopify`: consulta o gestiona una tienda Shopify con la Admin GraphQL API,
-  usando una conexion de Shopify (no una API key). La operacion es el "modelo"
-  del modulo: productos, pedidos, clientes, inventario, colecciones, resumen de
-  ventas, crear y actualizar productos, crear descuentos y consulta GraphQL libre.
+- `Shopify`: un unico modulo para la tienda. Ejecuta en orden la lista de
+  acciones en JSON que le llega por la entrada (productos, pedidos, clientes,
+  inventario, ventas, descuentos, blog, GraphQL), solo las permitidas en su
+  configuracion. Usa una conexion de Shopify, no una API key.
 
 Modulos de sistema creados por defecto en `SystemModuleCatalog`:
 
@@ -979,8 +979,10 @@ parametros y credencial en `docs/architecture.md`.
 devuelve una `ShopifyAdminSession` (Admin API `2026-10`, reintentos ante
 limitacion). Lo usa el modulo `Shopify`;
 `GET /api/shopify-connections/{id}/check` devuelve la tienda, la moneda y los
-permisos (scopes) de la app, y sirve para probar la conexion. Operaciones y
-parametros en `docs/architecture.md`.
+permisos (scopes) de la app, y sirve para probar la conexion;
+`GET /api/shopify-module/spec?acciones=...` devuelve el catalogo de acciones, las
+instrucciones para la IA (`Server/Assets/Shopify/instrucciones.md`) y el formato
+de la conexion. Acciones, permisos y formato en `docs/architecture.md`.
 
 ### Buffer, Instagram Y TikTok
 

@@ -1125,6 +1125,13 @@ public class ApiClient
         return (null, await ReadErrorAsync(resp));
     }
 
+    /// <summary>Acciones del modulo Shopify, instrucciones para la IA y formato de la entrada para las permitidas.</summary>
+    public async Task<ShopifyModuleSpecDto?> GetShopifyModuleSpecAsync(IEnumerable<string> allowed)
+    {
+        var resp = await SendAsync(HttpMethod.Get, $"/api/shopify-module/spec?acciones={Uri.EscapeDataString(string.Join(",", allowed))}");
+        return resp.IsSuccessStatusCode ? await resp.Content.ReadFromJsonAsync<ShopifyModuleSpecDto>() : null;
+    }
+
     // ── Amazon Seller (SP-API) ──
 
     public async Task<(List<AmazonMarketplaceParticipationDto>? Marketplaces, string? Error)> GetAmazonMarketplacesAsync(

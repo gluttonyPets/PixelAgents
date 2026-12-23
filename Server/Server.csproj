@@ -24,4 +24,10 @@
     <None Update="Assets\Fonts\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Instrucciones que recibe la IA del modulo que alimenta al modulo Shopify
+         (ShopifyInstructions). Van dentro del ensamblado: no dependen de rutas. -->
+    <EmbeddedResource Include="Assets\Shopify\instrucciones.md" LogicalName="Server.Assets.Shopify.instrucciones.md" />
+  </ItemGroup>
+
 </Project>

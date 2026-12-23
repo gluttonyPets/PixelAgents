@@ -93,7 +93,7 @@ builder.Services.AddTransient<IModuleHandler, PublishModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, ShopifyBlogModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, SearchConsoleModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, AmazonSellerModuleHandler>();
-builder.Services.AddTransient<IModuleHandler, ShopifyStoreModuleHandler>();
+builder.Services.AddTransient<IModuleHandler, ShopifyModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, SubProjectModuleHandler>();
 builder.Services.AddHttpClient<Server.Services.Shopify.ShopifyService>();
 builder.Services.AddHttpClient<Server.Services.SearchConsole.SearchConsoleService>();
@@ -4803,6 +4803,22 @@ app.MapGet("/api/shopify-connections/{id:guid}/check", async (
     {
         return Results.BadRequest(new { error = ex.Message });
     }
+}).RequireAuthorization();
+
+// Acciones del modulo Shopify, instrucciones que recibe la IA del modulo de delante y
+// Formato de la conexion de su entrada, para las acciones permitidas ("acciones",
+// separadas por comas; sin el parametro, las de lectura). Lo usan el formulario del
+// modulo (permisos y vista de las instrucciones) y el editor del pipeline (formato).
+app.MapGet("/api/shopify-module/spec", (string? acciones) =>
+{
+    var allowed = Server.Services.ShopifyStore.ShopifyActions.ParseAllowed(acciones);
+    return Results.Ok(new ShopifyModuleSpecDto(
+        Server.Services.ShopifyStore.ShopifyActions.All
+            .Select(a => new ShopifyActionDto(a.Id, a.Label, a.Group, a.IsWrite, a.Scopes, a.Description))
+            .ToList(),
+        allowed.ToList(),
+        Server.Services.ShopifyStore.ShopifyInstructions.For(allowed),
+        Server.Services.ShopifyStore.ShopifyInstructions.Format(allowed)));
 }).RequireAuthorization();
 
 // ==================== Amazon Seller (SP-API) ====================

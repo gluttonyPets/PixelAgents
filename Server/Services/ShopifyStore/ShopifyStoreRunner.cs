@@ -4,6 +4,9 @@ using static Server.Services.ShopifyStore.ShopifyStoreParsers;
 
 namespace Server.Services.ShopifyStore;
 
+/// <summary>Nombre y moneda de la tienda.</summary>
+public sealed record ShopifyShopInfo(string Name, string Currency);
+
 /// <summary>Resultado de una operacion: la tabla (o el JSON de una consulta libre) y los avisos.</summary>
 public sealed class ShopifyStoreRunResult
 {
@@ -36,20 +39,28 @@ public class ShopifyStoreRunner
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public ShopifyStoreRunner(IShopifyAdminApi api, ShopifyStoreOptions options, string shopDomain, Func<string, Task>? log = null)
+    /// <param name="shop">Nombre y moneda de la tienda si ya se conocen; si no, se piden al empezar.</param>
+    public ShopifyStoreRunner(IShopifyAdminApi api, ShopifyStoreOptions options, string shopDomain,
+        Func<string, Task>? log = null, ShopifyShopInfo? shop = null)
     {
         _api = api;
         _o = options;
         _shopDomain = shopDomain;
         _log = log ?? (_ => Task.CompletedTask);
+        if (shop is not null) (_shopName, _currency) = (shop.Name, shop.Currency);
+    }
+
+    /// <summary>Nombre y moneda de la tienda (comprueba de paso la credencial).</summary>
+    public static async Task<ShopifyShopInfo> GetShopAsync(IShopifyAdminApi api, CancellationToken ct)
+    {
+        var shop = (await api.ExecuteAsync(ShopifyStoreQueries.Shop, null, ct)).GetProperty("shop");
+        return new ShopifyShopInfo(Str(shop, "name"), Str(shop, "currencyCode"));
     }
 
     public async Task<ShopifyStoreRunResult> RunAsync(CancellationToken ct)
     {
-        // Nombre y moneda de la tienda: titulo del resultado y comprobacion de la credencial.
-        var shop = (await _api.ExecuteAsync(ShopifyStoreQueries.Shop, null, ct)).GetProperty("shop");
-        _shopName = Str(shop, "name");
-        _currency = Str(shop, "currencyCode");
+        if (_shopName == "" && _currency == "")
+            (_shopName, _currency) = await GetShopAsync(_api, ct);
 
         return _o.Operation.Id switch
         {

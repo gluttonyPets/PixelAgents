@@ -417,7 +417,7 @@ public class ShopifyBlogModuleHandler : IModuleHandler
     /// bloques &lt;style&gt; y cualquier etiqueta HTML valida); si es texto plano lo
     /// convierte en parrafos (doble salto de linea = parrafo, salto simple = &lt;br&gt;).
     /// </summary>
-    private static string ToHtml(string text)
+    internal static string ToHtml(string text)
     {
         var trimmed = text.Trim();
         if (LooksLikeHtml(trimmed))
