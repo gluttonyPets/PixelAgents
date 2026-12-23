@@ -47,7 +47,7 @@ del codigo no se notaran:
 El sello solo cambia al **reconstruir la imagen**; un `git pull` no basta:
 
 ```bash
-./deploy.sh              # o: docker compose build --no-cache && docker compose up -d
+./deploy.sh              # o: docker compose build && docker compose up -d
 ./tools/diagnostico_sello.sh
 ```
 

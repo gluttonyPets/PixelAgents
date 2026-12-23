@@ -107,6 +107,20 @@ if crontab -l >/dev/null 2>&1; then
 fi
 [ "$found_cron" -eq 0 ] && note "sin entradas de cron relacionadas."
 
+if grep -rlsE 'deploy\.sh' /etc/systemd/system >/dev/null 2>&1; then
+  note "unidades systemd que llaman a deploy.sh:"
+  grep -rlsE 'deploy\.sh' /etc/systemd/system | sed 's/^/    /'
+fi
+
+note "Despliegues y compilaciones en curso (sigue el PPID para ver quien los lanza):"
+EN_CURSO="$(ps -eo pid,ppid,user,lstart,rss,args 2>/dev/null \
+  | grep -E 'deploy\.sh|docker(-| )compose.* build|dotnet publish|VBCSCompiler' | grep -vE 'grep|diagnose_deploy')"
+if [ -n "$EN_CURSO" ]; then
+  printf '%s\n' "$EN_CURSO" | cut -c1-180 | sed 's/^/    /'
+else
+  note "  ninguno."
+fi
+
 # ─────────────────────────────────────────────────────────────
 section "7. Estado del checkout git"
 if [ ! -d "$PROJECT_DIR/.git" ]; then
@@ -182,7 +196,7 @@ cat <<'EOF'
         NO compila. NO reconstruye la imagen Docker.
 
     · deploy.sh (manual)
-        git pull origin main + docker compose build --no-cache + up -d.
+        git pull origin main + docker compose build (con cache) + up -d.
         ESTA es la que compila y despliega la app en producción.
 
   Si el código nuevo no aparece en producción, casi siempre es una de estas:

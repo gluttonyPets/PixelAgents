@@ -340,6 +340,11 @@ Variables de entorno soportadas por `docker-compose.yml`:
    tzdata, copia servidor y cliente, escribe `build-info.json` y arranca con
    `entrypoint.sh`.
 
+Server y Client se compilan de uno en uno aunque BuildKit lance las etapas en
+paralelo: sus `RUN` comparten un cache mount con `sharing=locked`, que hace de
+cerrojo. Medido con 2 CPU, el pico de RAM del build baja de unos 1,8 GB a 0,8 GB.
+Los comentarios del `Dockerfile` explican el resto de decisiones de cache.
+
 `build-info.json` se escribe en la ultima capa de la imagen, no junto al
 `dotnet publish`: esa capa se cachea y el pie de la aplicacion acababa mostrando
 el commit y la hora de un build anterior.
@@ -358,15 +363,23 @@ En runtime:
 git pull origin "${DEPLOY_BRANCH:-main}"
 export GIT_COMMIT=$(git rev-parse --short=7 HEAD)
 export BUILD_DATE=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
-docker image prune -f && docker builder prune -af   # antes y despues del build
-docker compose build --no-cache
+docker image prune -f && docker builder prune -af --filter until=336h   # antes y despues
+docker compose build --pull
 docker compose up -d
 ```
 
-La limpieza evita que el disco se llene: cada `build --no-cache` deja la imagen
-anterior huerfana y engorda la cache de build (que con `--no-cache` no se
-reutiliza). Solo borra imagenes huerfanas y cache de build, nunca volumenes
-(`pgdata` y `media` guardan la base de datos y los archivos generados).
+El script mantiene un lock (`/run/lock/pixelagents-deploy-sh.lock`): solo hay un
+despliegue a la vez en la maquina. Un segundo espera su turno y un tercero del
+mismo checkout sale sin hacer nada, porque el que espera ya traera lo ultimo.
+
+La cache de build se conserva entre despliegues. La limpieza solo borra imagenes
+huerfanas y la cache que lleva 14 dias sin usarse (toda, si quedan menos de 5 GB
+libres), nunca volumenes (`pgdata` y `media` guardan la base de datos y los
+archivos generados). Se ajusta por entorno o en `.env`:
+
+- `DEPLOY_NO_CACHE=1`: reconstruye todo desde cero.
+- `DEPLOY_MIN_DISCO_GB`: disco libre por debajo del cual se borra toda la cache (`5`).
+- `DEPLOY_LOCK_TIMEOUT`: segundos que espera a otro despliegue (`1800`).
 
 El commit del sello lo resuelve el propio `Dockerfile` leyendo `.git/HEAD` y
 `refs/` del contexto de build, asi que describe el arbol de fuentes que se acaba

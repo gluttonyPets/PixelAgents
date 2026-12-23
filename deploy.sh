@@ -32,7 +32,36 @@ fi
 # Rama que se despliega. Configurable por si el servidor sigue otra distinta.
 DEPLOY_BRANCH="${DEPLOY_BRANCH:-main}"
 
-git pull origin "$DEPLOY_BRANCH"
+# ── Bloqueo de despliegues concurrentes ────────────────────────────────────
+# Un unico despliegue a la vez en toda la maquina, aunque haya varios checkouts:
+# cada build llega a varios cientos de MB y dos solapados agotan el servidor.
+# Si ya hay uno en curso, este espera; si ademas ya hay otro esperando en este
+# mismo checkout, sobra: el que espera hara `git pull` y traera lo ultimo.
+# El kernel suelta el lock al terminar el proceso, asi que no queda huerfano.
+LOCK_DIR=/run/lock
+[ -d "$LOCK_DIR" ] && [ -w "$LOCK_DIR" ] || LOCK_DIR=/tmp
+LOCK_FILE="$LOCK_DIR/pixelagents-deploy-sh.lock"
+COLA_FILE="$LOCK_DIR/pixelagents-deploy-sh-$(pwd -P | cksum | cut -d' ' -f1).cola"
+# Se abren en solo lectura para que sirvan a root y al usuario normal por igual.
+for f in "$LOCK_FILE" "$COLA_FILE"; do
+    [ -e "$f" ] || (umask 022; : > "$f")
+done
+exec 8<"$COLA_FILE" 9<"$LOCK_FILE"
+if ! flock -n 9; then
+    if ! flock -n 8; then
+        echo "⏭️  Ya hay un despliegue en curso y otro en espera, que traera lo ultimo. Salgo."
+        exit 0
+    fi
+    echo "⏳ Hay otro despliegue en curso; espero a que termine..."
+    if ! flock -w "${DEPLOY_LOCK_TIMEOUT:-1800}" 9; then
+        echo "❌ El otro despliegue no ha terminado a tiempo. No se despliega." >&2
+        exit 1
+    fi
+fi
+exec 8<&-
+
+# Sin el descriptor del lock: git puede dejar un `gc` en segundo plano.
+git pull origin "$DEPLOY_BRANCH" 9<&-
 
 # ── Sello del build ────────────────────────────────────────────────────────
 # El SHA que se sella es el de HEAD de ESTE checkout, que no tiene por que
@@ -77,13 +106,20 @@ echo "   URL: http://${PUBLIC_IP:-localhost}:${APP_PORT:-8080}"
 echo ""
 
 # ── Limpieza de Docker ─────────────────────────────────────────────────────
-# Cada `build --no-cache` deja la imagen anterior huerfana (<none>) y suma capas
-# a la cache de build, que con --no-cache nunca se reutiliza. Sin limpiar, el
-# disco se llena y el siguiente build falla. Solo se borran imagenes huerfanas y
-# cache de build: NUNCA volumenes (pgdata = base de datos, media = archivos).
+# La cache de build se conserva entre despliegues: es lo que evita restaurar NuGet
+# y recompilar lo que no ha cambiado. Solo se borra lo que lleva 14 dias sin usarse
+# y, si aun asi queda poco disco, toda. Afecta a imagenes huerfanas y cache de
+# build: NUNCA a volumenes (pgdata = base de datos, media = archivos).
+MIN_DISCO_GB="${DEPLOY_MIN_DISCO_GB:-5}"
 limpiar_docker() {
     docker image prune -f >/dev/null || true
-    docker builder prune -af >/dev/null || true
+    docker builder prune -af --filter until=336h >/dev/null || true
+    local libre_gb
+    libre_gb=$(( $(df -Pk / | awk 'NR==2 {print $4}') / 1024 / 1024 ))
+    if [ "$libre_gb" -lt "$MIN_DISCO_GB" ]; then
+        echo "   Quedan ${libre_gb} GB libres (minimo ${MIN_DISCO_GB}): se borra toda la cache de build."
+        docker builder prune -af >/dev/null || true
+    fi
 }
 
 echo "🧹 Liberando espacio antes del build..."
@@ -92,7 +128,15 @@ df -h / | tail -1 | awk '{print "   Disco libre: " $4 " de " $2}'
 
 # Red compartida con el proxy del puerto 80 (ficheros publicos para Buffer).
 docker network create media-proxy >/dev/null 2>&1 || true
-docker compose build --no-cache
+# --pull recoge los parches de las imagenes base (y con ellas rehace el apt-get).
+# DEPLOY_NO_CACHE=1 fuerza una reconstruccion completa.
+BUILD_ARGS=(--pull)
+if [ "${DEPLOY_NO_CACHE:-0}" = "1" ]; then
+    BUILD_ARGS+=(--no-cache)
+fi
+INICIO_BUILD=$SECONDS
+docker compose build "${BUILD_ARGS[@]}"
+echo "⏱️  Build: $((SECONDS - INICIO_BUILD)) s"
 docker compose up -d
 
 # La imagen que se estaba ejecutando pasa a huerfana al arrancar la nueva.
