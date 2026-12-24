@@ -358,6 +358,9 @@ atribuye cada update por orden de fiabilidad (`ResolveCorrelationAsync`):
    asi que una pulsacion siempre resuelve SU interaccion. Si esa interaccion ya esta cerrada,
    el update se ignora (antes caia en la mas antigua del chat).
 2. **Mensaje citado** — `reply_to_message.message_id` contra el `BotMessageId` guardado.
+   Si la pregunta no cabia en un mensaje (4096 caracteres, limite de Telegram), se envia en
+   varios (`TelegramService.SplitText`) con los botones en el ultimo; citar cualquiera de los
+   anteriores tambien vale (`PreviousPartIds`).
 3. **Hilo** — `message_thread_id` contra el `MessageThreadId` de la ejecucion.
 4. **Unica interaccion abierta** — comportamiento clasico cuando no hay ambiguedad posible.
 

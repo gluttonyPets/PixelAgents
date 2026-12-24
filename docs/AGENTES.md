@@ -51,6 +51,20 @@ configuración, conexiones y variables.
 - El prompt de descripción quita las reglas integradas (ASCII, sin marcas…): una
   descripción exacta tiene que poder decir "publica en Instagram".
 
+## Variables de las skills
+
+Si un pipeline declara variables, el agente no lo lanza hasta que todas tienen valor.
+
+- Si falta alguno, el uso queda `Blocked` y el agente pregunta el valor a su responsable.
+  Lo comprueba el código (`AgentBrain.AskForMissing`), no depende del modelo.
+- El valor que da el responsable se guarda en `AgentSkill.VariablesJson` (respuesta
+  `save_variables` del modelo) y se reutiliza en todos los usos. Para cambiarlo, basta con
+  decírselo al agente. Solo se guarda en turnos iniciados por un **mensaje**.
+- El agente puede dar otro valor para un uso concreto (un tema, una palabra clave): manda
+  sobre el guardado y no se recuerda.
+- Lo guardado es de cada agente y skill: al quitar la skill se pierde, y no afecta a las
+  ejecuciones manuales ni a la programación del pipeline.
+
 ## Cómo trabaja un turno (`AgentRuntime`)
 
 Un turno empieza cuando el agente se despierta (por cron o con el botón "Despertar
@@ -65,7 +79,7 @@ hace un solo turno a la vez.
 3. La entrada lleva los últimos 20 mensajes, los últimos 10 usos de skills y lo que
    dispara el turno.
 4. El modelo responde **solo JSON**:
-   `{"reply": "...", "actions": [{"skill_id", "prompt", "variables", "reason"}], "changes": [{"type", "project_id", "payload", "reason"}], "tasks_update": null}`.
+   `{"reply": "...", "actions": [{"skill_id", "prompt", "variables", "reason"}], "changes": [{"type", "project_id", "payload", "reason"}], "save_variables": [{"skill_id", "variables"}], "tasks_update": null}`.
    Si no devuelve JSON válido, el texto se toma como respuesta y no se ejecuta nada.
 5. Cada acción se valida (`AgentBrain.Validate`): la skill tiene que estar asignada,
    el prompt no puede estar vacío y tiene que quedar cupo. Las acciones de un mismo turno

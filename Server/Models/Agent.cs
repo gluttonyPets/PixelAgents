@@ -62,6 +62,12 @@ namespace Server.Models
         /// <summary>Usos maximos por dia (en la zona horaria del agente). null = sin limite.</summary>
         public int? MaxRunsPerDay { get; set; }
 
+        /// <summary>
+        /// Valores de las variables del pipeline que el responsable ha dado al agente, como
+        /// JSON {clave: valor}. Se reutilizan en cada uso para no volver a preguntarlos.
+        /// </summary>
+        public string? VariablesJson { get; set; }
+
         public DateTime CreatedAt { get; set; }
 
         public Agent Agent { get; set; } = null!;

@@ -87,6 +87,22 @@ public class AgentTelegramRouterTests
     }
 
     [Fact]
+    public async Task CitarUnaParteAnteriorDeLaInteraccion_SigueAlFlujoDeInteracciones()
+    {
+        var (router, core, _) = Build(nameof(CitarUnaParteAnteriorDeLaInteraccion_SigueAlFlujoDeInteracciones));
+        var correlation = new TelegramCorrelation
+        {
+            Id = Guid.NewGuid(), ExecutionId = Guid.NewGuid(), ProjectModuleId = Guid.NewGuid(), TenantDbName = "tenant",
+            ChatId = AllowedChat, BotMessageId = 42, CreatedAt = DateTime.UtcNow, State = "waiting",
+        };
+        correlation.SetPreviousParts([40, 41]);
+        core.TelegramCorrelations.Add(correlation);
+        await core.SaveChangesAsync();
+
+        Assert.False(await router.TryHandleAsync(Message(AllowedChat, "ok", replyTo: 40), Bot));
+    }
+
+    [Fact]
     public async Task ChatNoAutorizado_SeIgnoraSinResponder()
     {
         var (router, _, http) = Build(nameof(ChatNoAutorizado_SeIgnoraSinResponder));

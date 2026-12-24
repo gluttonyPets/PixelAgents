@@ -210,6 +210,23 @@ public class InteraccionesSolapadasTests
     }
 
     [Fact]
+    public async Task CitarUnaParteAnterior_VaALaInteraccionCitada()
+    {
+        var (execA, execB, userDbName, coreDb) = await SeedDosEjecucionesAsync(
+            nameof(CitarUnaParteAnterior_VaALaInteraccionCitada), botMessageIdA: 100, botMessageIdB: 200);
+        (await coreDb.TelegramCorrelations.FirstAsync(c => c.ExecutionId == execB)).SetPreviousParts([198, 199]);
+        await coreDb.SaveChangesAsync();
+        var (handler, executor) = BuildHandler(coreDb, userDbName);
+
+        await handler.ProcessUpdateAsync(TextUpdate("cambia el titulo", 2, replyTo: 198));
+
+        executor.Verify(e => e.ResumeFromInteractionAsync(
+            execB, "cambia el titulo", It.IsAny<UserDbContext>(), userDbName, It.IsAny<CancellationToken>()), Times.Once);
+        executor.Verify(e => e.ResumeFromInteractionAsync(
+            execA, It.IsAny<string>(), It.IsAny<UserDbContext>(), userDbName, It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task MensajeEnUnHilo_VaALaEjecucionDeEseHilo()
     {
         var (execA, execB, userDbName, coreDb) = await SeedDosEjecucionesAsync(

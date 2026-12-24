@@ -17,7 +17,6 @@ namespace Server.Services.Agents
     {
         private const int HistoryMessages = 20;
         private const int RecentRuns = 10;
-        private const int TelegramMaxChars = 3900;
 
         /// <summary>Prefijo del callback_data de los botones de aprobacion de los agentes.</summary>
         public const string CallbackApprove = "ag:ok:";
@@ -209,19 +208,33 @@ namespace Server.Services.Agents
                 }
 
                 var byId = skills.ToDictionary(s => s.ProjectId);
+
+                // Igual que las tareas: solo se recuerda lo que dice el responsable. Va antes
+                // que las acciones para que la skill pueda lanzarse en este mismo turno.
+                if (trigger == AgentBrain.TriggerMessage)
+                    foreach (var save in decision.SaveVariables)
+                        if (byId.TryGetValue(save.ProjectId, out var target)
+                            && await SaveVariablesAsync(db, agentId, target, save.Variables, ct) is { } saved)
+                        {
+                            byId[save.ProjectId] = target with { SavedVariables = saved.All };
+                            lines.Add($"(Guardado para {target.Name}: {string.Join(", ", saved.Changed)}.)");
+                        }
+
                 var toStart = new List<Guid>();
                 var proposals = new List<(AgentSkillRun Run, string Name)>();
                 foreach (var action in decision.Actions)
                 {
                     var rejection = AgentBrain.Validate(action, byId);
                     var name = byId.TryGetValue(action.ProjectId, out var sv) ? sv.Name : action.ProjectId.ToString();
+                    // Lo que el agente indique para este uso manda sobre lo guardado.
+                    var variables = ExecutionVariables.Merge(sv?.SavedVariables, action.Variables);
                     var run = new AgentSkillRun
                     {
                         Id = Guid.NewGuid(),
                         AgentId = agentId,
                         ProjectId = action.ProjectId,
                         Prompt = action.Prompt,
-                        VariablesJson = action.Variables.Count > 0 ? JsonSerializer.Serialize(action.Variables) : null,
+                        VariablesJson = ExecutionVariables.Serialize(variables),
                         Reason = action.Reason,
                         CreatedAt = now,
                     };
@@ -235,6 +248,16 @@ namespace Server.Services.Agents
                         run.FinishedAt = now;
                         db.AgentSkillRuns.Add(run);
                         lines.Add($"(No puedo usar {name}: {rejection}.)");
+                        continue;
+                    }
+
+                    if (AgentBrain.AskForMissing(sv!, variables) is { } question)
+                    {
+                        run.Status = AgentRunStatus.Blocked;
+                        run.Error = question;
+                        run.FinishedAt = now;
+                        db.AgentSkillRuns.Add(run);
+                        lines.Add(question);
                         continue;
                     }
 
@@ -317,6 +340,32 @@ namespace Server.Services.Agents
             }
         }
 
+        /// <summary>
+        /// Guarda en la skill los valores de las variables que el pipeline declara. Devuelve
+        /// todos los guardados y los que cambian, o null si no habia nada que guardar.
+        /// </summary>
+        private static async Task<(Dictionary<string, string> All, List<string> Changed)?> SaveVariablesAsync(
+            UserDbContext db, Guid agentId, SkillView skill, IReadOnlyDictionary<string, string> values, CancellationToken ct)
+        {
+            var row = await db.AgentSkills.FirstOrDefaultAsync(s => s.AgentId == agentId && s.ProjectId == skill.ProjectId, ct);
+            if (row is null) return null;
+
+            var all = ExecutionVariables.Parse(row.VariablesJson);
+            var changed = new List<string>();
+            foreach (var key in skill.Variables)
+            {
+                if (!values.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value)) continue;
+                value = value.Trim();
+                if (all.TryGetValue(key, out var current) && current == value) continue;
+                all[key] = value;
+                changed.Add($"{key} = {value}");
+            }
+            if (changed.Count == 0) return null;
+
+            row.VariablesJson = ExecutionVariables.Serialize(all);
+            return (all, changed);
+        }
+
         /// <summary>Skills del agente con su descripcion y lo usado hoy. Genera al vuelo las
         /// descripciones que falten y en segundo plano las desactualizadas.</summary>
         private static async Task<List<SkillView>> LoadSkillViewsAsync(UserDbContext db, SkillDescriptionService descriptions,
@@ -324,7 +373,7 @@ namespace Server.Services.Agents
         {
             var assigned = await db.AgentSkills
                 .Where(s => s.AgentId == agent.Id && s.Project.DeletedAt == null)
-                .Select(s => new { s.ProjectId, s.MaxRunsPerDay })
+                .Select(s => new { s.ProjectId, s.MaxRunsPerDay, s.VariablesJson })
                 .ToListAsync(ct);
             var ids = assigned.Select(a => a.ProjectId).ToList();
 
@@ -342,7 +391,7 @@ namespace Server.Services.Agents
             var projects = await db.Projects.Where(p => ids.Contains(p.Id))
                 .Select(p => new { p.Id, p.Name, p.SkillDescription }).ToListAsync(ct);
             var variables = await db.ProjectVariables.Where(v => ids.Contains(v.ProjectId))
-                .OrderBy(v => v.SortOrder).Select(v => new { v.ProjectId, v.Key }).ToListAsync(ct);
+                .OrderBy(v => v.SortOrder).Select(v => new { v.ProjectId, v.Key, v.Description }).ToListAsync(ct);
 
             var dayStart = AgentBrain.LocalDayStartUtc(now, agent.TimeZone);
             var used = await db.AgentSkillRuns
@@ -359,10 +408,14 @@ namespace Server.Services.Agents
                 .Select(a =>
                 {
                     var p = projects.First(x => x.Id == a.ProjectId);
+                    var own = variables.Where(v => v.ProjectId == a.ProjectId).ToList();
+                    var varDescriptions = ExecutionVariables.NewMap();
+                    foreach (var v in own) varDescriptions[v.Key] = v.Description ?? "";
                     return new SkillView(a.ProjectId, p.Name, p.SkillDescription,
-                        variables.Where(v => v.ProjectId == a.ProjectId).Select(v => v.Key).ToList(),
+                        own.Select(v => v.Key).ToList(),
                         a.MaxRunsPerDay, used.FirstOrDefault(u => u.ProjectId == a.ProjectId)?.Count ?? 0,
-                        states.GetValueOrDefault(a.ProjectId));
+                        states.GetValueOrDefault(a.ProjectId),
+                        ExecutionVariables.Parse(a.VariablesJson), varDescriptions);
                 })
                 .OrderBy(s => s.Name)
                 .ToList();
@@ -521,7 +574,7 @@ namespace Server.Services.Agents
         {
             var cfg = TelegramConfigFor(agent);
             if (cfg is null) return;
-            try { await telegram.SendTextMessageAsync(cfg, Short(text, TelegramMaxChars)); }
+            try { await telegram.SendTextMessageAsync(cfg, text); }
             catch (Exception ex) { _log.LogWarning(ex, "[Agent] No se pudo enviar a Telegram ({Agent})", agent.Name); }
         }
 
@@ -529,7 +582,7 @@ namespace Server.Services.Agents
         {
             var cfg = TelegramConfigFor(agent);
             if (cfg is null) return;
-            try { await telegram.SendTextMessageWithOptionsAsync(cfg, Short(text, TelegramMaxChars), buttons); }
+            try { await telegram.SendTextMessageWithOptionsAsync(cfg, text, buttons); }
             catch (Exception ex) { _log.LogWarning(ex, "[Agent] No se pudo enviar la propuesta a Telegram ({Agent})", agent.Name); }
         }
 

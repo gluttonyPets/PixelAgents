@@ -143,6 +143,84 @@ public class AgentRuntimeTests
         Assert.Contains("te quedan 2 de 2 usos hoy", system);
     }
 
+    private static async Task DeclareUrlAsync(Env env, string? saved = null)
+    {
+        await using var db = CreateDb(env.DbName);
+        db.ProjectVariables.Add(new ProjectVariable
+        {
+            Id = Guid.NewGuid(), ProjectId = env.ProjectId, Key = "url_web", Description = "Web a analizar",
+            CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow,
+        });
+        (await db.AgentSkills.SingleAsync()).VariablesJson = saved;
+        await db.SaveChangesAsync();
+    }
+
+    private static void VerifyLaunchedWithUrl(Env env, string url) =>
+        env.Executor.Verify(e => e.ExecuteAsync(env.ProjectId, It.IsAny<string?>(), It.IsAny<UserDbContext>(), Tenant,
+            It.IsAny<CancellationToken>(), true,
+            It.Is<IReadOnlyDictionary<string, string>?>(v => v != null && v["url_web"] == url),
+            It.IsAny<IReadOnlyList<Server.Services.Ai.Handlers.ProducedFile>?>()), Times.Once);
+
+    private static Task WaitForCompletedAsync(Env env) => WaitForAsync(async () =>
+    {
+        await using var db = CreateDb(env.DbName);
+        return await db.AgentSkillRuns.AnyAsync(r => r.Status == AgentRunStatus.Completed);
+    });
+
+    private const string SaveAndLaunch = """{"reply":"Voy","save_variables":[{"skill_id":"{SKILL}","variables":{"url_web":"https://a.es","otra":"x"}}],"actions":[{"skill_id":"{SKILL}","prompt":"Analiza"}]}""";
+
+    [Fact]
+    public async Task VariableSinValor_NoLanzaYLaPregunta()
+    {
+        var env = await BuildAsync(nameof(VariableSinValor_NoLanzaYLaPregunta), false, null, LaunchReply);
+        await DeclareUrlAsync(env);
+
+        var reply = await env.Runtime.WakeAsync(Tenant, env.AgentId);
+
+        Assert.Contains("me falta el valor de: url_web (Web a analizar)", reply);
+        env.Executor.VerifyNoOtherCalls();
+        Assert.Contains("[sin valor guardado]", (string)env.Provider.Calls[0].Configuration["systemPrompt"]);
+    }
+
+    [Fact]
+    public async Task VariableQueDaElResponsable_SeGuardaYLanzaEnElMismoTurno()
+    {
+        var env = await BuildAsync(nameof(VariableQueDaElResponsable_SeGuardaYLanzaEnElMismoTurno), false, null, SaveAndLaunch);
+        await DeclareUrlAsync(env);
+
+        var reply = await env.Runtime.HandleUserMessageAsync(Tenant, env.AgentId, "https://a.es");
+        await WaitForCompletedAsync(env);
+
+        Assert.Contains("url_web = https://a.es", reply);
+        VerifyLaunchedWithUrl(env, "https://a.es");
+        await using var db = CreateDb(env.DbName);
+        var saved = ExecutionVariables.Parse((await db.AgentSkills.SingleAsync()).VariablesJson);
+        Assert.Equal("https://a.es", Assert.Single(saved).Value); // "otra" no es una variable del pipeline
+    }
+
+    [Fact]
+    public async Task VariableGuardada_SeUsaSinVolverAPreguntar()
+    {
+        var env = await BuildAsync(nameof(VariableGuardada_SeUsaSinVolverAPreguntar), false, null, LaunchReply);
+        await DeclareUrlAsync(env, """{"url_web":"https://a.es"}""");
+
+        await env.Runtime.WakeAsync(Tenant, env.AgentId);
+        await WaitForCompletedAsync(env);
+
+        VerifyLaunchedWithUrl(env, "https://a.es");
+    }
+
+    [Fact]
+    public async Task AlDespertar_ElAgenteNoGuardaVariables()
+    {
+        var env = await BuildAsync(nameof(AlDespertar_ElAgenteNoGuardaVariables), false, null, SaveAndLaunch);
+        await DeclareUrlAsync(env);
+
+        Assert.Contains("me falta el valor", await env.Runtime.WakeAsync(Tenant, env.AgentId));
+        await using var db = CreateDb(env.DbName);
+        Assert.Null((await db.AgentSkills.SingleAsync()).VariablesJson);
+    }
+
     [Fact]
     public async Task SinCupo_NoLanzaYLoRegistra()
     {

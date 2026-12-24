@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Server.Data;
+using Server.Models;
 using Server.Services.Telegram;
 
 namespace Server.Services.Agents
@@ -46,9 +47,13 @@ namespace Server.Services.Agents
             if (isCallback && !isAgentCallback) return false;
 
             // Respuesta citada a una pregunta de un pipeline: la atiende el flujo de interacciones.
-            if (!isCallback && update.ReplyToMessageId is { } replyTo
-                && await _coreDb.TelegramCorrelations.AnyAsync(c => !c.IsResolved && c.ChatId == chatId && c.BotMessageId == replyTo))
-                return false;
+            if (!isCallback && update.ReplyToMessageId is { } replyTo)
+            {
+                var partKey = TelegramCorrelation.PartKey(replyTo);
+                if (await _coreDb.TelegramCorrelations.AnyAsync(c => !c.IsResolved && c.ChatId == chatId
+                        && (c.BotMessageId == replyTo || (c.PreviousPartIds != null && c.PreviousPartIds.Contains(partKey)))))
+                    return false;
+            }
 
             // Solo el chat configurado en el agente puede hablar con el: el bot es publico.
             var allowedChat = await _telegram.ResolveNumericChatIdAsync(bot.BotToken, bot.ChatId);

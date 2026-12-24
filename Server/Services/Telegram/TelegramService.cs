@@ -34,6 +34,9 @@ namespace Server.Services.Telegram
         private readonly HttpClient _http;
         private const string ApiBase = "https://api.telegram.org";
 
+        /// <summary>Maximo de caracteres por mensaje. Lo fija Telegram; no se puede subir.</summary>
+        public const int MaxMessageChars = 4096;
+
         // Cache de "este chat admite hilos": getChat no cambia en caliente y se consultaria
         // en cada interaccion. Compartida por proceso, clave botToken:chatId.
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> ForumChatCache = new();
@@ -59,8 +62,48 @@ namespace Server.Services.Telegram
         /// <summary>
         /// Envia un mensaje de texto y devuelve su message_id (null si Telegram no lo devuelve).
         /// El message_id es la clave con la que despues se correlaciona una respuesta citada.
+        /// Un texto que no cabe en un mensaje se envia en varios; se devuelve el id del ultimo.
         /// </summary>
         public async Task<long?> SendTextMessageAsync(TelegramConfig config, string text)
+        {
+            var parts = SplitText(text);
+            for (var i = 0; i < parts.Count - 1; i++)
+                await SendSingleTextAsync(config, parts[i]);
+            return await SendSingleTextAsync(config, parts[^1]);
+        }
+
+        /// <summary>
+        /// Parte un texto en trozos que Telegram acepta, cortando por parrafo, linea o espacio
+        /// siempre que se pueda. Devuelve al menos un trozo.
+        /// </summary>
+        public static List<string> SplitText(string text, int max = MaxMessageChars)
+        {
+            var parts = new List<string>();
+            var rest = text;
+            while (rest.Length > max)
+            {
+                var cut = FindCut(rest, max);
+                var part = rest[..cut].TrimEnd();
+                if (part.Length > 0) parts.Add(part); // Telegram rechaza mensajes en blanco
+                rest = rest[cut..].TrimStart();
+            }
+            if (rest.Length > 0 || parts.Count == 0) parts.Add(rest);
+            return parts;
+        }
+
+        private static int FindCut(string text, int max)
+        {
+            // Un separador en la primera mitad dejaria un trozo demasiado corto: se prueba el siguiente.
+            foreach (var separator in new[] { "\n\n", "\n", " " })
+            {
+                var index = text.LastIndexOf(separator, max - 1, StringComparison.Ordinal);
+                if (index >= max / 2) return index;
+            }
+            // Sin separadores se corta en seco, pero nunca por la mitad de un emoji.
+            return char.IsHighSurrogate(text[max - 1]) ? max - 1 : max;
+        }
+
+        private async Task<long?> SendSingleTextAsync(TelegramConfig config, string text)
         {
             var url = $"{ApiBase}/bot{config.BotToken}/sendMessage";
 
@@ -81,9 +124,20 @@ namespace Server.Services.Telegram
         /// <summary>
         /// Sends a text message with inline keyboard buttons.
         /// Each (label, callbackData) becomes a button row.
+        /// Si el texto no cabe en un mensaje se envia en varios: los botones van en el ultimo,
+        /// cuyo id se devuelve, y los ids de los anteriores se anaden a <paramref name="previousPartIds"/>.
         /// </summary>
-        public async Task<long?> SendTextMessageWithOptionsAsync(TelegramConfig config, string text, List<(string Label, string CallbackData)> options)
+        public async Task<long?> SendTextMessageWithOptionsAsync(TelegramConfig config, string text,
+            List<(string Label, string CallbackData)> options, List<long>? previousPartIds = null)
         {
+            var parts = SplitText(text);
+            for (var i = 0; i < parts.Count - 1; i++)
+            {
+                if (await SendSingleTextAsync(config, parts[i]) is { } partId)
+                    previousPartIds?.Add(partId);
+            }
+            text = parts[^1];
+
             var url = $"{ApiBase}/bot{config.BotToken}/sendMessage";
 
             var inlineKeyboard = options.Select(opt => new[]

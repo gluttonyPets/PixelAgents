@@ -1034,7 +1034,9 @@ namespace Server.Services.Telegram
             // 2) Respuesta citada al mensaje del bot.
             if (update.ReplyToMessageId is { } replyId)
             {
-                var byReply = candidates.FirstOrDefault(c => c.BotMessageId == replyId);
+                var partKey = TelegramCorrelation.PartKey(replyId);
+                var byReply = candidates.FirstOrDefault(c => c.BotMessageId == replyId
+                    || c.PreviousPartIds?.Contains(partKey) == true);
                 if (byReply is not null && await IsUsableAsync(byReply))
                     return new CorrelationResolution(byReply, empty, "cita");
             }

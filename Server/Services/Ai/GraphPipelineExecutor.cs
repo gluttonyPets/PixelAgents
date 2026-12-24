@@ -410,10 +410,13 @@ public class GraphPipelineExecutor : IPipelineExecutor
 
         try
         {
+            var previousParts = new List<long>();
             var sentMessageId = await _telegram.SendTextMessageWithOptionsAsync(
                 sendContext.Config,
                 DecorateInteractionMessage(nextQueued, message),
-                ControlOptions(nextQueued.Token));
+                ControlOptions(nextQueued.Token),
+                previousParts);
+            nextQueued.SetPreviousParts(previousParts);
             await SendMediaToTelegramAsync(sendContext.Config, mediaFiles, sendContext.WorkspacePath, sendContext.FilePaths);
             nextQueued.BotMessageId = sentMessageId;
             nextQueued.QueuedMessageData = null;
@@ -1845,10 +1848,13 @@ public class GraphPipelineExecutor : IPipelineExecutor
             {
                 try
                 {
+                    var previousParts = new List<long>();
                     correlation.BotMessageId = await _telegram.SendTextMessageWithOptionsAsync(
                         config,
                         DecorateInteractionMessage(correlation, message),
-                        ControlOptions(correlation.Token));
+                        ControlOptions(correlation.Token),
+                        previousParts);
+                    correlation.SetPreviousParts(previousParts);
                     await SendMediaToTelegramAsync(config, mediaFiles, workspacePath, filePaths);
                     await _coreDb.SaveChangesAsync(ct);
                     await _logger.LogAsync(project.Id, execution.Id, "info",

@@ -507,6 +507,7 @@ namespace Server.Services
                     ""MaxRunsPerDay"" integer,
                     ""CreatedAt"" timestamp with time zone NOT NULL
                 )", log);
+            RunSafe(ctx, @"ALTER TABLE ""AgentSkills"" ADD COLUMN IF NOT EXISTS ""VariablesJson"" text", log);
             RunSafe(ctx, @"CREATE UNIQUE INDEX IF NOT EXISTS ""IX_AgentSkills_AgentId_ProjectId"" ON ""AgentSkills"" (""AgentId"", ""ProjectId"")", log);
             RunSafe(ctx, @"
                 CREATE TABLE IF NOT EXISTS ""AgentSkillRuns"" (

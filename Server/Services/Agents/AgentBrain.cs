@@ -7,7 +7,9 @@ namespace Server.Services.Agents
     /// <summary>Una skill tal como la ve el agente al decidir.</summary>
     public sealed record SkillView(
         Guid ProjectId, string Name, string? Description,
-        IReadOnlyList<string> Variables, int? MaxRunsPerDay, int UsedToday, string? State = null)
+        IReadOnlyList<string> Variables, int? MaxRunsPerDay, int UsedToday, string? State = null,
+        IReadOnlyDictionary<string, string>? SavedVariables = null,
+        IReadOnlyDictionary<string, string>? VariableDescriptions = null)
     {
         public int? Remaining => MaxRunsPerDay is null ? null : Math.Max(0, MaxRunsPerDay.Value - UsedToday);
     }
@@ -17,7 +19,10 @@ namespace Server.Services.Agents
 
     /// <summary>Lo que devuelve el modelo del agente en cada turno.</summary>
     public sealed record AgentDecision(string Reply, IReadOnlyList<AgentAction> Actions, string? TasksUpdate,
-        IReadOnlyList<ProposedChange> Changes);
+        IReadOnlyList<ProposedChange> Changes, IReadOnlyList<SavedVariablesUpdate> SaveVariables);
+
+    /// <summary>Valores que el agente quiere recordar para todos los usos de una skill.</summary>
+    public sealed record SavedVariablesUpdate(Guid ProjectId, Dictionary<string, string> Variables);
 
     /// <summary>
     /// Parte pura del agente: construye el prompt (indicaciones + skills + cupo) e
@@ -50,7 +55,7 @@ namespace Server.Services.Agents
                 sb.AppendLine($"- id: {s.ProjectId}");
                 sb.AppendLine($"  nombre: {s.Name}");
                 sb.AppendLine($"  cupo: {quota}");
-                if (s.Variables.Count > 0) sb.AppendLine($"  variables: {string.Join(", ", s.Variables)}");
+                if (s.Variables.Count > 0) sb.AppendLine($"  variables: {string.Join(", ", s.Variables.Select(k => DescribeVariable(s, k)))}");
                 sb.AppendLine($"  descripcion: {(string.IsNullOrWhiteSpace(s.Description) ? "(sin descripcion)" : s.Description!.Trim().Replace("\n", "\n  "))}");
                 if (!string.IsNullOrWhiteSpace(s.State))
                     sb.AppendLine($"  {s.State!.Replace("\n", "\n  ")}");
@@ -62,11 +67,45 @@ namespace Server.Services.Agents
 - Si no hay nada util que hacer, no hagas nada y dilo en una frase.
 - Si tu responsable te pide cambiar tus tareas, devuelve en tasks_update el texto completo de las nuevas tareas.
 ");
+            if (skills.Any(s => s.Variables.Count > 0))
+                sb.AppendLine(VariableInstructions).AppendLine();
             if (skills.Count > 0)
                 sb.AppendLine(AgentChanges.PromptInstructions).AppendLine();
             sb.AppendLine(@"Responde SOLO con un objeto JSON, sin texto alrededor:
-{""reply"": ""mensaje para tu responsable"", ""actions"": [{""skill_id"": ""id"", ""prompt"": ""..."", ""variables"": {""clave"": ""valor""}, ""reason"": ""por que""}], ""changes"": [{""type"": ""planned_add"", ""project_id"": ""id"", ""content"": ""..."", ""reason"": ""por que""}], ""tasks_update"": null}");
+{""reply"": ""mensaje para tu responsable"", ""actions"": [{""skill_id"": ""id"", ""prompt"": ""..."", ""variables"": {""clave"": ""valor""}, ""reason"": ""por que""}], ""changes"": [{""type"": ""planned_add"", ""project_id"": ""id"", ""content"": ""..."", ""reason"": ""por que""}], ""save_variables"": [{""skill_id"": ""id"", ""variables"": {""clave"": ""valor""}}], ""tasks_update"": null}");
             return sb.ToString();
+        }
+
+        private const string VariableInstructions = @"[Variables de tus skills]
+- Todas las variables de una skill necesitan valor; si falta alguno, no se lanza.
+- Las que tienen valor guardado se rellenan solas: no las preguntes ni las repitas en ""variables"", salvo que quieras otro valor solo para ese uso.
+- Las que cambian en cada uso (un tema, una palabra clave) las decides tu en ""variables"" si tus tareas lo permiten.
+- Los datos que no conoces (una url, un nombre, una cuenta) no te los inventes: pregunta su valor a tu responsable en ""reply"" y no lances la skill hasta tenerlo.
+- Cuando tu responsable te de el valor que le pediste, o te pida cambiar uno guardado, devuelvelo en ""save_variables"": queda guardado para siempre. En ese mismo turno ya puedes lanzar la skill. No guardes un valor que solo sirve para un uso.";
+
+        private static string DescribeVariable(SkillView skill, string key)
+        {
+            var description = skill.VariableDescriptions?.GetValueOrDefault(key);
+            var saved = skill.SavedVariables?.GetValueOrDefault(key);
+            return key
+                + (string.IsNullOrWhiteSpace(description) ? "" : $" ({description.Trim()})")
+                + (string.IsNullOrWhiteSpace(saved) ? " [sin valor guardado]" : $" [guardado: {saved}]");
+        }
+
+        /// <summary>
+        /// Mensaje que pide al responsable los valores que faltan para lanzar la skill, o
+        /// null si estan todos. No depende de que el modelo se acuerde de preguntarlos.
+        /// </summary>
+        public static string? AskForMissing(SkillView skill, IReadOnlyDictionary<string, string> variables)
+        {
+            var missing = skill.Variables
+                .Where(k => !variables.TryGetValue(k, out var value) || string.IsNullOrWhiteSpace(value))
+                .Select(k => skill.VariableDescriptions?.GetValueOrDefault(k) is { } d && !string.IsNullOrWhiteSpace(d)
+                    ? $"{k} ({d.Trim()})" : k)
+                .ToList();
+            return missing.Count == 0
+                ? null
+                : $"Para lanzar {skill.Name} me falta el valor de: {string.Join(", ", missing)}. Dimelo y lo guardo para las proximas veces.";
         }
 
         /// <summary>Entrada del turno: conversacion reciente + lo que lo dispara.</summary>
@@ -109,7 +148,7 @@ namespace Server.Services.Agents
         {
             var json = AgentAi.ExtractJsonObject(raw);
             if (json is null)
-                return new AgentDecision(raw?.Trim() ?? "", [], null, []);
+                return new AgentDecision(raw?.Trim() ?? "", [], null, [], []);
 
             try
             {
@@ -133,12 +172,7 @@ namespace Server.Services.Agents
                             continue;
                         var prompt = a.TryGetProperty("prompt", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() ?? "" : "";
                         var reason = a.TryGetProperty("reason", out var re) && re.ValueKind == JsonValueKind.String ? re.GetString() : null;
-                        var vars = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                        if (a.TryGetProperty("variables", out var v) && v.ValueKind == JsonValueKind.Object)
-                            foreach (var prop in v.EnumerateObject())
-                                if (prop.Value.ValueKind is JsonValueKind.String or JsonValueKind.Number)
-                                    vars[prop.Name] = prop.Value.ToString();
-                        actions.Add(new AgentAction(id, prompt.Trim(), vars, reason));
+                        actions.Add(new AgentAction(id, prompt.Trim(), ReadVariables(a), reason));
                     }
                 }
 
@@ -158,12 +192,34 @@ namespace Server.Services.Agents
                     }
                 }
 
-                return new AgentDecision(reply.Trim(), actions, tasksUpdate, changes);
+                var saves = new List<SavedVariablesUpdate>();
+                if (root.TryGetProperty("save_variables", out var sarr) && sarr.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var item in sarr.EnumerateArray())
+                    {
+                        if (item.ValueKind != JsonValueKind.Object) continue;
+                        if (item.TryGetProperty("skill_id", out var sEl) && sEl.ValueKind == JsonValueKind.String
+                            && Guid.TryParse(sEl.GetString(), out var sid))
+                            saves.Add(new SavedVariablesUpdate(sid, ReadVariables(item)));
+                    }
+                }
+
+                return new AgentDecision(reply.Trim(), actions, tasksUpdate, changes, saves);
             }
             catch (JsonException)
             {
-                return new AgentDecision(raw?.Trim() ?? "", [], null, []);
+                return new AgentDecision(raw?.Trim() ?? "", [], null, [], []);
             }
+        }
+
+        private static Dictionary<string, string> ReadVariables(JsonElement item)
+        {
+            var vars = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (item.TryGetProperty("variables", out var v) && v.ValueKind == JsonValueKind.Object)
+                foreach (var prop in v.EnumerateObject())
+                    if (prop.Value.ValueKind is JsonValueKind.String or JsonValueKind.Number)
+                        vars[prop.Name] = prop.Value.ToString();
+            return vars;
         }
 
         /// <summary>Inicio del dia local del agente, en UTC. El cupo diario se cuenta desde aqui.</summary>

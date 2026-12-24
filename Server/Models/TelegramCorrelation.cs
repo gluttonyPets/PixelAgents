@@ -57,6 +57,18 @@ namespace Server.Models
         public long? BotMessageId { get; set; }
 
         /// <summary>
+        /// message_id de los mensajes anteriores cuando la pregunta no cabia en uno solo, como
+        /// ",12,13,". Citar cualquiera de ellos equivale a citar <see cref="BotMessageId"/>.
+        /// </summary>
+        public string? PreviousPartIds { get; set; }
+
+        /// <summary>Texto a buscar en <see cref="PreviousPartIds"/> para un message_id.</summary>
+        public static string PartKey(long messageId) => $",{messageId},";
+
+        public void SetPreviousParts(IReadOnlyCollection<long> ids) =>
+            PreviousPartIds = ids.Count == 0 ? null : $",{string.Join(",", ids)},";
+
+        /// <summary>
         /// Hilo (forum topic) de la ejecucion, cuando el chat es un supergrupo con Temas.
         /// Todos los mensajes de la ejecucion van a este hilo y todo lo que llegue por el
         /// pertenece a ella, sin ambiguedad posible.
