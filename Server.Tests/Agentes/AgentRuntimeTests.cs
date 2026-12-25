@@ -186,6 +186,19 @@ public class AgentRuntimeTests
         Assert.Equal(2, env.Provider.Calls.Count);
     }
 
+    [Fact]
+    public async Task RespuestaAMedias_SePideOtraVez()
+    {
+        var env = await BuildAsync(nameof(RespuestaAMedias_SePideOtraVez), false, null, Say("Claro. Aquí está el informe:"));
+        env.Provider.Next.Enqueue(Say("Claro. Aquí está el informe:"));
+        env.Provider.Next.Enqueue(Say("- /blog/a: 20.1"));
+
+        Assert.Equal("- /blog/a: 20.1", await env.Runtime.HandleUserMessageAsync(Tenant, env.AgentId, "posiciones?"));
+        Assert.Contains("incompleta", env.Provider.Calls[1].Input);
+        // Si se vuelve a quedar a medias dos veces, al menos lo dice.
+        Assert.Contains("ha salido incompleta", await env.Runtime.HandleUserMessageAsync(Tenant, env.AgentId, "otra vez"));
+    }
+
     /// <summary>Lanza la skill, que se queda en pausa, y la termina como si se aprobara.</summary>
     private static async Task FinishAfterPauseAsync(Env env, string status, string? output, string? error)
     {

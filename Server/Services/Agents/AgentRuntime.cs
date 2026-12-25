@@ -19,12 +19,12 @@ namespace Server.Services.Agents
         private const int RecentRuns = 10;
         private const int MaxReplyTokens = 4000;
 
-        // Resultados completos que ve el agente: los ultimos usos terminados, acotados para
-        // que un pipeline con salidas enormes no dispare el coste del turno.
+        // Resultados completos que ve el agente: los ultimos usos terminados, sin repetir
+        // skill, acotados para que un pipeline con salidas enormes no dispare el coste del turno.
         private const int ResultRuns = 2;
         private const int ResultDays = 7;
-        private const int ResultRunChars = 8000;
-        private const int ResultStepChars = 5000;
+        private const int ResultRunChars = 14000;
+        private const int ResultStepChars = 9000;
 
         /// <summary>Prefijo del callback_data de los botones de aprobacion de los agentes.</summary>
         public const string CallbackApprove = "ag:ok:";
@@ -221,12 +221,15 @@ namespace Server.Services.Agents
                 }
 
                 var decision = AgentBrain.ParseDecision(text);
-                if (AgentBrain.IsEmptyPromise(decision))
+                if (AgentBrain.IsEmptyPromise(decision) || AgentBrain.IsUnfinished(decision))
                 {
+                    _log.LogWarning("[Agent] Respuesta sin contenido de {Agent}, se repite: {Raw}", agent.Name, Short(text, 2000));
                     var (retry, _) = await AgentAi.CompleteAsync(db, registry, model.Value.Provider, model.Value.Model,
-                        system, AgentBrain.BuildCorrection(input, decision.Reply), MaxReplyTokens, ct);
+                        system, AgentBrain.BuildCorrection(input, decision), MaxReplyTokens, ct);
                     if (retry is not null) decision = AgentBrain.ParseDecision(retry);
-                    if (AgentBrain.IsEmptyPromise(decision))
+                    if (AgentBrain.IsUnfinished(decision))
+                        decision = decision with { Reply = decision.Reply + "\n\n(Aviso: mi respuesta ha salido incompleta. Pidemela otra vez.)" };
+                    else if (AgentBrain.IsEmptyPromise(decision))
                         decision = decision with { Reply = decision.Reply + "\n\n(Aviso: no he lanzado ninguna skill, asi que no hay nada en marcha por este mensaje.)" };
                 }
 
@@ -512,15 +515,17 @@ namespace Server.Services.Agents
         private static async Task<string> ResultsTextAsync(UserDbContext db, Guid agentId, DateTime now, CancellationToken ct)
         {
             var since = now.AddDays(-ResultDays);
-            var runs = await db.AgentSkillRuns
+            var finished = await db.AgentSkillRuns
                 .Where(r => r.AgentId == agentId && r.ExecutionId != null && r.FinishedAt >= since
                     && (r.Status == AgentRunStatus.Completed || r.Status == AgentRunStatus.Failed))
-                .OrderByDescending(r => r.FinishedAt).Take(ResultRuns)
-                .Join(db.Projects, r => r.ProjectId, p => p.Id, (r, p) => new { r.ExecutionId, r.Status, r.FinishedAt, r.Error, p.Name })
+                .OrderByDescending(r => r.FinishedAt).Take(RecentRuns)
+                .Join(db.Projects, r => r.ProjectId, p => p.Id, (r, p) => new { r.ProjectId, r.ExecutionId, r.Status, r.FinishedAt, r.Error, p.Name })
                 .ToListAsync(ct);
+            // Un fallo no tapa el ultimo resultado bueno de la misma skill.
+            var runs = finished.OrderByDescending(r => r.FinishedAt).DistinctBy(r => (r.ProjectId, r.Status)).Take(ResultRuns);
 
             var sb = new System.Text.StringBuilder();
-            foreach (var run in runs.OrderByDescending(r => r.FinishedAt))
+            foreach (var run in runs)
             {
                 sb.AppendLine($"## {run.Name} - {run.Status} ({run.FinishedAt:yyyy-MM-dd HH:mm} UTC)");
                 if (!string.IsNullOrWhiteSpace(run.Error)) sb.AppendLine($"Error: {Short(run.Error!, 500)}");
@@ -542,7 +547,8 @@ namespace Server.Services.Agents
                     var text = OutputText(step.OutputData!);
                     if (text.Length == 0 || !seen.Add(text)) continue;
                     if (budget <= 0) break;
-                    text = Short(text, Math.Min(budget, ResultStepChars));
+                    var max = Math.Min(budget, ResultStepChars);
+                    if (text.Length > max) text = text[..max] + "\n[CORTADO: faltan datos a partir de aqui]";
                     budget -= text.Length;
                     parts.Add($"[{step.Name}]\n{text}");
                 }

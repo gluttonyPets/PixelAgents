@@ -69,6 +69,8 @@ namespace Server.Services.Agents
 - Una skill se lanza con un prompt: escribelo completo y concreto, es lo unico que recibira.
 - Si no hay nada util que hacer, no hagas nada y dilo en una frase.
 - Solo trabajas mientras respondes: al terminar este mensaje no sigues haciendo nada. Lo unico que ocurre despues son las skills que pongas en ""actions"". No digas ""voy a..."" sin incluir la accion en ese mismo JSON.
+- ""reply"" es lo unico que lee tu responsable: las listas, tablas e informes van enteros dentro de ese texto, nunca en otro campo ni fuera del JSON. No acabes en ""aqui esta:"".
+- Si los datos que tienes no cubren todo lo que te piden (faltan paginas, estan cortados), da lo que tengas y di que falta.
 - Un analisis, una opinion o un plan que puedas hacer con lo que ya sabes, escribelo entero en ""reply"" ahora mismo. Si te faltan datos, lanza la skill que los consigue o pidelos.
 - Usa los [Resultados de tus skills] para responder. No relances una skill si su resultado reciente ya sirve, ni si esta en pausa esperando aprobacion.
 - Si tu responsable te pide cambiar tus tareas, devuelve en tasks_update el texto completo de las nuevas tareas.
@@ -170,10 +172,18 @@ namespace Server.Services.Agents
             d.Actions.Count == 0 && d.Changes.Count == 0 && d.SaveVariables.Count == 0 && d.TasksUpdate is null
             && d.Reply.Length < SubstantialReply && !d.Reply.Contains('?') && Promise.IsMatch(d.Reply);
 
-        /// <summary>Entrada para repetir el turno cuando la respuesta fue una promesa vacia.</summary>
-        public static string BuildCorrection(string input, string reply) =>
-            $"{input}\n[Correccion] Ibas a responder: \"{reply}\"\n"
-            + "Eso anuncia un trabajo que no se va a hacer, porque no incluye ninguna accion. Responde otra vez: "
+        /// <summary>true si la respuesta anuncia algo ("aqui esta el informe:") y acaba sin darlo.</summary>
+        public static bool IsUnfinished(AgentDecision d) =>
+            d.Actions.Count == 0 && d.Changes.Count == 0 && EndsAnnouncing(d.Reply);
+
+        private static bool EndsAnnouncing(string reply) => reply.TrimEnd(' ', '\n', '\r', '*', '_').EndsWith(':');
+
+        /// <summary>Entrada para repetir el turno cuando la respuesta se quedo en un anuncio.</summary>
+        public static string BuildCorrection(string input, AgentDecision decision) =>
+            $"{input}\n[Correccion] Ibas a responder: \"{decision.Reply}\"\n"
+            + (IsUnfinished(decision)
+                ? "Esa respuesta esta incompleta: anuncia un contenido que no aparece. Responde otra vez: "
+                : "Eso anuncia un trabajo que no se va a hacer, porque no incluye ninguna accion. Responde otra vez: ")
             + "escribe ahora en \"reply\" el contenido completo, o incluye en \"actions\" la skill que lo hace, o di que te falta.";
 
         /// <summary>
@@ -190,7 +200,9 @@ namespace Server.Services.Agents
             {
                 using var doc = JsonDocument.Parse(json);
                 var root = doc.RootElement;
-                var reply = root.TryGetProperty("reply", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() ?? "" : "";
+                var reply = root.TryGetProperty("reply", out var r) ? RenderText(r) : "";
+                if (reply.Length == 0 || EndsAnnouncing(reply))
+                    reply = $"{reply}\n\n{MisplacedContent(root, raw!, json)}".Trim();
 
                 string? tasksUpdate = null;
                 if (root.TryGetProperty("tasks_update", out var t) && t.ValueKind == JsonValueKind.String
@@ -247,6 +259,31 @@ namespace Server.Services.Agents
                 return new AgentDecision(raw?.Trim() ?? "", [], null, [], []);
             }
         }
+
+        private static readonly HashSet<string> KnownFields =
+            ["reply", "actions", "changes", "save_variables", "tasks_update"];
+
+        /// <summary>
+        /// Contenido que el modelo dejo fuera de "reply": en un campo inventado ("informe": [...])
+        /// o como texto detras del JSON. Solo se usa si la respuesta se quedo a medias.
+        /// </summary>
+        private static string MisplacedContent(JsonElement root, string raw, string json)
+        {
+            var parts = root.EnumerateObject().Where(p => !KnownFields.Contains(p.Name)).Select(p => RenderText(p.Value)).ToList();
+            parts.Add(raw[(raw.IndexOf(json, StringComparison.Ordinal) + json.Length)..].Trim().Trim('`').Trim());
+            return string.Join("\n\n", parts.Where(p => p.Length > 0));
+        }
+
+        /// <summary>Un valor JSON como texto legible: las listas, una linea por elemento.</summary>
+        private static string RenderText(JsonElement e) => e.ValueKind switch
+        {
+            JsonValueKind.Null or JsonValueKind.Undefined => "",
+            JsonValueKind.Array => string.Join("\n", e.EnumerateArray().Select(i => "- " + (i.ValueKind == JsonValueKind.Object
+                ? string.Join(", ", i.EnumerateObject().Select(p => $"{p.Name}: {RenderText(p.Value)}"))
+                : RenderText(i)))),
+            JsonValueKind.Object => string.Join("\n", e.EnumerateObject().Select(p => $"{p.Name}: {RenderText(p.Value)}")),
+            _ => e.ToString().Trim(),
+        };
 
         private static Dictionary<string, string> ReadVariables(JsonElement item)
         {

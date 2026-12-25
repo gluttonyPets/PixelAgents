@@ -132,6 +132,22 @@ public class AgentBrainTests
     public void EstadoDeEjecucion_SeTraduceAlDelUso(string execution, string expected) =>
         Assert.Equal(expected, AgentRuntime.MapExecutionStatus(execution));
 
+    [Theory]
+    [InlineData("""{"reply":"Aquí está el informe:","actions":[],"informe":[{"pagina":"/a","posicion":20.1}]}""", "- pagina: /a, posicion: 20.1")]
+    [InlineData("""{"reply":"Aquí está el informe:","actions":[]}""" + "\n\n- /a: 20.1", "- /a: 20.1")]
+    [InlineData("""{"reply":["Aquí está el informe","/a: 20.1"],"actions":[]}""", "- /a: 20.1")]
+    public void ContenidoFueraDeReply_SeRecupera(string raw, string expected)
+    {
+        var decision = AgentBrain.ParseDecision(raw);
+        Assert.Contains("Aquí está el informe", decision.Reply);
+        Assert.EndsWith(expected, decision.Reply);
+        Assert.False(AgentBrain.IsUnfinished(decision));
+    }
+
+    [Fact]
+    public void RespuestaCompleta_NoAnadeCamposExtra() =>
+        Assert.Equal("Hecho.", AgentBrain.ParseDecision("""{"reply":"Hecho.","thoughts":"interno"}""").Reply);
+
     [Fact]
     public void Callback_AprobarYRechazar()
     {

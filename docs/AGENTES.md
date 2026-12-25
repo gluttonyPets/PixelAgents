@@ -83,14 +83,17 @@ hace un solo turno a la vez.
    le queda hoy y su **estado** (ajustes, programación y cola; ver "Cambios en los
    pipelines").
 3. La entrada lleva los últimos 20 mensajes, los últimos 10 usos de skills, la salida
-   completa de los 2 últimos usos terminados (máximo 7 días y 8.000 caracteres por uso) y
-   lo que dispara el turno.
+   de los 2 últimos usos terminados, sin repetir skill (máximo 7 días y 14.000 caracteres
+   por uso; lo que no cabe se marca como cortado), y lo que dispara el turno.
 4. El modelo responde **solo JSON**:
    `{"reply": "...", "actions": [{"skill_id", "prompt", "variables", "reason"}], "changes": [{"type", "project_id", "payload", "reason"}], "save_variables": [{"skill_id", "variables"}], "tasks_update": null}`.
    Si no devuelve JSON válido, el texto se toma como respuesta y no se ejecuta nada.
    Si anuncia trabajo ("voy a analizar…") sin ninguna acción
    (`AgentBrain.IsEmptyPromise`), se le pide una vez que lo corrija; si insiste, la
-   respuesta avisa de que no hay nada en marcha.
+   respuesta avisa de que no hay nada en marcha. Lo mismo si acaba anunciando algo que
+   no aparece ("aquí está el informe:", `IsUnfinished`); antes se intenta recuperar el
+   contenido que el modelo haya dejado en otro campo o detrás del JSON. La respuesta
+   original queda en el log del servidor.
 5. Cada acción se valida (`AgentBrain.Validate`): la skill tiene que estar asignada,
    el prompt no puede estar vacío y tiene que quedar cupo. Las acciones de un mismo turno
    consumen cupo entre sí. Las rechazadas quedan como `Blocked` y el agente lo dice
