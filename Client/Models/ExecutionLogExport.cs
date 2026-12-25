@@ -114,18 +114,18 @@ public static class ExecutionLogExporter
         return sb.ToString();
     }
 
-    private static void Section(StringBuilder sb, string title)
+    internal static void Section(StringBuilder sb, string title)
     {
         sb.AppendLine();
         sb.AppendLine(title);
         sb.AppendLine(new string('-', title.Length));
     }
 
-    private static void Field(StringBuilder sb, string label, string? value)
+    internal static void Field(StringBuilder sb, string label, string? value)
         => sb.AppendLine($"{label}: {value}");
 
     /// <summary>Un texto largo (entrada, salida o error) indentado bajo su etiqueta.</summary>
-    private static void Block(StringBuilder sb, string label, string? value)
+    internal static void Block(StringBuilder sb, string label, string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return;
         sb.AppendLine($"{label}:");
@@ -138,10 +138,10 @@ public static class ExecutionLogExporter
     private static string Flatten(string? message)
         => string.IsNullOrEmpty(message) ? "" : message.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ');
 
-    private static string Moment(DateTime value)
+    internal static string Moment(DateTime value)
         => value.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss");
 
-    private static string Duration(DateTime from, DateTime? to)
+    internal static string Duration(DateTime from, DateTime? to)
     {
         if (!to.HasValue) return "-";
         var span = to.Value - from;

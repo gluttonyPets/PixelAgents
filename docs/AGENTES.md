@@ -8,6 +8,12 @@ Rutas: `/agentes` (listado y alta) y `/agentes/{id}` (detalle con pestañas Acti
 Indicaciones, Skills, Despertar y Telegram). En el menú lateral aparece encima de
 Proyectos.
 
+El botón **Descargar logs** del detalle guarda un `.txt` con todo el historial del
+agente: configuración, conversación, skills usadas (prompt, motivo, error e id de
+ejecución) y cambios propuestos. Lo escribe `Client/Models/AgentLogExport.cs` a partir de
+`/api/agents/{id}/activity?all=true`; sin `all`, ese endpoint solo devuelve lo reciente.
+Los logs de cada pipeline se exportan aparte, desde el historial del proyecto.
+
 ## Qué configura el usuario
 
 - **Indicaciones**: "Quiero que actúes como…" (`Role`), "Cuáles son tus tareas"

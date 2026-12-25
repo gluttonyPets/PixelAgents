@@ -156,7 +156,8 @@ namespace Server.Endpoints
             });
 
             // ── Actividad, chat y despertar manual ──
-            g.MapGet("/agents/{id:guid}/activity", async (Guid id, HttpContext ctx, UserManager<ApplicationUser> um, ITenantDbContextFactory f) =>
+            // La pagina pide solo lo reciente; ?all=true (descargar log) lo devuelve entero.
+            g.MapGet("/agents/{id:guid}/activity", async (Guid id, bool? all, HttpContext ctx, UserManager<ApplicationUser> um, ITenantDbContextFactory f) =>
             {
                 var tenant = await TenantAsync(ctx, um);
                 if (tenant is null) return Results.Unauthorized();
@@ -165,18 +166,18 @@ namespace Server.Endpoints
                 await AgentRuntime.SyncRunningRunsAsync(db, id);
 
                 var messages = await db.AgentMessages.Where(m => m.AgentId == id)
-                    .OrderByDescending(m => m.CreatedAt).Take(ActivityMessages)
+                    .OrderByDescending(m => m.CreatedAt).Take(all == true ? int.MaxValue : ActivityMessages)
                     .Select(m => new AgentMessageResponse(m.Id, m.Role, m.Content, m.CreatedAt)).ToListAsync();
                 messages.Reverse();
                 var runs = await db.AgentSkillRuns.Where(r => r.AgentId == id)
-                    .OrderByDescending(r => r.CreatedAt).Take(ActivityRuns)
+                    .OrderByDescending(r => r.CreatedAt).Take(all == true ? int.MaxValue : ActivityRuns)
                     .GroupJoin(db.Projects, r => r.ProjectId, p => p.Id, (r, ps) => new { r, ps })
                     .SelectMany(x => x.ps.DefaultIfEmpty(), (x, p) => new AgentRunResponse(x.r.Id, x.r.ProjectId,
                         p != null ? p.Name : "(pipeline borrado)", x.r.Status, x.r.Prompt, x.r.Reason, x.r.Error,
                         x.r.ExecutionId, x.r.CreatedAt, x.r.FinishedAt))
                     .ToListAsync();
                 var changes = await db.AgentChanges.Where(c => c.AgentId == id)
-                    .OrderByDescending(c => c.CreatedAt).Take(ActivityRuns)
+                    .OrderByDescending(c => c.CreatedAt).Take(all == true ? int.MaxValue : ActivityRuns)
                     .GroupJoin(db.Projects, c => c.ProjectId, p => p.Id, (c, ps) => new { c, ps })
                     .SelectMany(x => x.ps.DefaultIfEmpty(), (x, p) => new AgentChangeResponse(x.c.Id, x.c.ProjectId,
                         p != null ? p.Name : "(pipeline borrado)", x.c.Type, x.c.Summary, x.c.Reason, x.c.Status,

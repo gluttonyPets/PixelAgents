@@ -971,9 +971,9 @@ public class ApiClient
         return (await resp.Content.ReadFromJsonAsync<AgentDetailResponse>(), null);
     }
 
-    public async Task<AgentActivityResponse?> GetAgentActivityAsync(Guid id)
+    public async Task<AgentActivityResponse?> GetAgentActivityAsync(Guid id, bool all = false)
     {
-        var resp = await SendAsync(HttpMethod.Get, $"/api/agents/{id}/activity");
+        var resp = await SendAsync(HttpMethod.Get, $"/api/agents/{id}/activity{(all ? "?all=true" : "")}");
         if (!resp.IsSuccessStatusCode) return null;
         return await resp.Content.ReadFromJsonAsync<AgentActivityResponse>();
     }

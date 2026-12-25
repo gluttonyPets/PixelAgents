@@ -1,6 +1,7 @@
 @page "/agentes/{AgentId:guid}"
 @inject ApiClient Api
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 
 @if (_agent is null)
 {
@@ -40,6 +41,10 @@ else
         <div class="page-actions">
             <button class="btn btn-secondary" @onclick="Wake" disabled="@_busy" title="Despierta al agente ahora, como si tocara por horario">
                 <i class="bi bi-alarm"></i> @(_busy ? "Trabajando..." : "Despertar ahora")
+            </button>
+            <button class="btn btn-secondary" @onclick="DownloadLog" disabled="@_downloadingLog"
+                    title="Descarga un fichero de texto con toda la actividad del agente: conversacion, skills usadas y cambios propuestos">
+                <i class="bi bi-download"></i> @(_downloadingLog ? "Descargando..." : "Descargar logs")
             </button>
             <button class="btn btn-secondary" @onclick="TogglePause" disabled="@_saving">
                 <i class="bi @(_agent.IsEnabled ? "bi-pause-circle" : "bi-play-circle")"></i> @(_agent.IsEnabled ? "Pausar" : "Activar")
@@ -329,7 +334,7 @@ else
                         {
                             <div class="agent-pending">
                                 <div>
-                                    <strong>@ChangeLabel(c.Type) &middot; @c.ProjectName</strong>
+                                    <strong>@AgentLabels.ChangeType(c.Type) &middot; @c.ProjectName</strong>
                                     <p class="text-sm">@c.Summary</p>
                                     @if (!string.IsNullOrWhiteSpace(c.Reason)) { <p class="text-sm text-muted">Motivo: @c.Reason</p> }
                                 </div>
@@ -352,7 +357,7 @@ else
                         @foreach (var m in _activity.Messages)
                         {
                             <div class="agent-msg agent-msg-@m.Role">
-                                <span class="agent-msg-meta">@RoleLabel(m.Role) &middot; @m.CreatedAt.ToLocalTime().ToString("dd MMM HH:mm")</span>
+                                <span class="agent-msg-meta">@AgentLabels.Role(m.Role) &middot; @m.CreatedAt.ToLocalTime().ToString("dd MMM HH:mm")</span>
                                 <div class="agent-msg-body">@m.Content</div>
                             </div>
                         }
@@ -380,7 +385,7 @@ else
                                         <tr>
                                             <td>@r.CreatedAt.ToLocalTime().ToString("dd MMM HH:mm")</td>
                                             <td><a class="agent-table-link" href="/projects/@r.ProjectId">@r.ProjectName</a></td>
-                                            <td><span class="badge @StatusBadge(r.Status)" title="@r.Error">@StatusLabel(r.Status)</span></td>
+                                            <td><span class="badge @StatusBadge(r.Status)" title="@r.Error">@AgentLabels.RunStatus(r.Status)</span></td>
                                             <td class="agent-run-prompt" title="@r.Prompt">@r.Prompt</td>
                                         </tr>
                                     }
@@ -403,7 +408,7 @@ else
                                             <td>@c.CreatedAt.ToLocalTime().ToString("dd MMM HH:mm")</td>
                                             <td><a class="agent-table-link" href="/projects/@c.ProjectId">@c.ProjectName</a></td>
                                             <td class="agent-run-prompt" title="@c.Summary">@c.Summary</td>
-                                            <td><span class="badge @ChangeBadge(c.Status)" title="@c.Error">@ChangeStatusLabel(c.Status)</span></td>
+                                            <td><span class="badge @ChangeBadge(c.Status)" title="@c.Error">@AgentLabels.ChangeStatus(c.Status)</span></td>
                                         </tr>
                                     }
                                 </tbody>
@@ -438,6 +443,7 @@ else
     private List<AnalystModelOption> _models = [];
     private bool _notFound, _saving, _busy, _confirmDelete;
     private string? _error, _notice;
+    private bool _downloadingLog;
     private string _tab = "actividad";
     private string _chat = "";
     private string _addProjectId = "";
@@ -625,6 +631,30 @@ else
 
     private async Task LoadActivity() => _activity = await Api.GetAgentActivityAsync(AgentId);
 
+    /// <summary>Descarga el historial entero, no solo lo reciente que ensena la pestana.</summary>
+    private async Task DownloadLog()
+    {
+        _downloadingLog = true; _error = null; _notice = null;
+        try
+        {
+            var agent = await Api.GetAgentAsync(AgentId);
+            var activity = await Api.GetAgentActivityAsync(AgentId, all: true);
+            if (agent is null || activity is null) { _error = "No se pudieron cargar los logs del agente."; return; }
+
+            await JS.InvokeVoidAsync("pipelineEditor.downloadText",
+                AgentLogExporter.SuggestFileName(agent.Name, DateTime.UtcNow),
+                AgentLogExporter.ToText(agent, activity), "text/plain;charset=utf-8");
+        }
+        catch (Exception ex)
+        {
+            _error = $"No se pudieron descargar los logs: {ex.Message}";
+        }
+        finally
+        {
+            _downloadingLog = false;
+        }
+    }
+
     private async Task SendChat()
     {
         var text = _chat.Trim();
@@ -664,25 +694,6 @@ else
         await Refresh();
     }
 
-    private static string ChangeLabel(string type) => type switch
-    {
-        "schedule_set" => "Programacion",
-        "schedule_delete" => "Borrar programacion",
-        "planned_add" => "Anadir a la cola",
-        "planned_update" => "Editar la cola",
-        "planned_delete" => "Quitar de la cola",
-        "settings_update" => "Ajustes",
-        _ => type,
-    };
-
-    private static string ChangeStatusLabel(string s) => s switch
-    {
-        "Applied" => "Aplicado",
-        "Rejected" => "Rechazado",
-        "Failed" => "No aplicado",
-        _ => s,
-    };
-
     private static string ChangeBadge(string s) => s switch
     {
         "Applied" => "badge-success",
@@ -695,19 +706,6 @@ else
         _agent = await Api.GetAgentAsync(AgentId) ?? _agent;
         await LoadActivity();
     }
-
-    private static string RoleLabel(string role) => role switch { "user" => "Tu", "agent" => "Agente", _ => "Sistema" };
-
-    private static string StatusLabel(string s) => s switch
-    {
-        "PendingApproval" => "Pendiente",
-        "Rejected" => "Rechazada",
-        "Running" => "En curso",
-        "Completed" => "Completada",
-        "Failed" => "Fallida",
-        "Blocked" => "Bloqueada",
-        _ => s,
-    };
 
     private static string StatusBadge(string s) => s switch
     {
