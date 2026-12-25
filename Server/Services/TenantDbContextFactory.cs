@@ -523,6 +523,7 @@ namespace Server.Services
                     ""CreatedAt"" timestamp with time zone NOT NULL,
                     ""FinishedAt"" timestamp with time zone
                 )", log);
+            RunSafe(ctx, @"ALTER TABLE ""AgentSkillRuns"" ADD COLUMN IF NOT EXISTS ""ReportPending"" boolean NOT NULL DEFAULT false", log);
             RunSafe(ctx, @"CREATE INDEX IF NOT EXISTS ""IX_AgentSkillRuns_AgentId_CreatedAt"" ON ""AgentSkillRuns"" (""AgentId"", ""CreatedAt"")", log);
             RunSafe(ctx, @"
                 CREATE TABLE IF NOT EXISTS ""AgentMessages"" (

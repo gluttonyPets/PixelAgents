@@ -34,16 +34,20 @@ public class AgentRuntimeTests
         }
     }
 
-    /// <summary>Modelo falso: devuelve siempre la misma respuesta y guarda lo que recibe.</summary>
+    /// <summary>Modelo falso: devuelve siempre la misma respuesta (o las de Next, si hay) y guarda lo que recibe.</summary>
     private sealed class FakeProvider(string reply) : IAiProvider
     {
         public List<AiExecutionContext> Calls { get; } = [];
+        public Queue<string> Next { get; } = new();
         public string ProviderType => "OpenAI";
         public IEnumerable<string> SupportedModuleTypes => ["Text"];
         public Task<AiResult> ExecuteAsync(AiExecutionContext context)
         {
+            // La descripcion de las skills se regenera en segundo plano con este mismo modelo.
+            if (((string)context.Configuration["systemPrompt"]).StartsWith("Eres un analista tecnico"))
+                return Task.FromResult(new AiResult { Success = true, TextOutput = reply });
             Calls.Add(context);
-            return Task.FromResult(new AiResult { Success = true, TextOutput = reply });
+            return Task.FromResult(new AiResult { Success = true, TextOutput = Next.TryDequeue(out var n) ? n : reply });
         }
         public Task<(bool Valid, string? Error)> ValidateKeyAsync(string apiKey) => Task.FromResult((true, (string?)null));
     }
@@ -55,7 +59,7 @@ public class AgentRuntimeTests
         new(new DbContextOptionsBuilder<UserDbContext>().UseInMemoryDatabase(name).Options);
 
     private static async Task<Env> BuildAsync(string dbName, bool requireApproval, int? maxPerDay, string modelReply,
-        int alreadyUsedToday = 0)
+        int alreadyUsedToday = 0, string executionStatus = "Completed")
     {
         var agentId = Guid.NewGuid();
         var projectId = Guid.NewGuid();
@@ -91,7 +95,18 @@ public class AgentRuntimeTests
         executor.Setup(e => e.ExecuteAsync(projectId, It.IsAny<string?>(), It.IsAny<UserDbContext>(), Tenant,
                 It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<IReadOnlyDictionary<string, string>?>(),
                 It.IsAny<IReadOnlyList<Server.Services.Ai.Handlers.ProducedFile>?>()))
-            .ReturnsAsync(new ProjectExecution { Id = Guid.NewGuid(), ProjectId = projectId, Status = "Completed", WorkspacePath = "/tmp", ExecutionSummary = "Post publicado" });
+            .Returns(async (Guid _, string? _, UserDbContext db, string _, CancellationToken _, bool _,
+                IReadOnlyDictionary<string, string>? _, IReadOnlyList<Server.Services.Ai.Handlers.ProducedFile>? _) =>
+            {
+                var execution = new ProjectExecution
+                {
+                    Id = Guid.NewGuid(), ProjectId = projectId, Status = executionStatus, WorkspacePath = "/tmp",
+                    ExecutionSummary = executionStatus == "Completed" ? "Post publicado" : null,
+                };
+                db.ProjectExecutions.Add(execution);
+                await db.SaveChangesAsync();
+                return execution;
+            });
         var telegramHttp = new OkHandler();
 
         var services = new ServiceCollection();
@@ -142,6 +157,102 @@ public class AgentRuntimeTests
         Assert.Contains("Community manager", system);
         Assert.Contains("te quedan 2 de 2 usos hoy", system);
     }
+
+    private const string Promise = "Voy a centrarme en realizar un análisis exhaustivo de la web.";
+    private static string Say(string reply) => JsonSerializer.Serialize(new { reply, actions = Array.Empty<object>() });
+
+    [Fact]
+    public async Task PromesaSinAccion_SePideOtraVezYSeUsaLaCorregida()
+    {
+        var env = await BuildAsync(nameof(PromesaSinAccion_SePideOtraVezYSeUsaLaCorregida), false, null, Say(Promise));
+        env.Provider.Next.Enqueue(Say(Promise));
+        env.Provider.Next.Enqueue(Say("Analisis: faltan titulos en 12 fichas."));
+
+        var reply = await env.Runtime.HandleUserMessageAsync(Tenant, env.AgentId, "hazme un analisis");
+
+        Assert.Equal("Analisis: faltan titulos en 12 fichas.", reply);
+        Assert.Equal(2, env.Provider.Calls.Count);
+        Assert.Contains("[Correccion]", env.Provider.Calls[1].Input);
+    }
+
+    [Fact]
+    public async Task PromesaRepetida_AvisaDeQueNoHayNadaEnMarcha()
+    {
+        var env = await BuildAsync(nameof(PromesaRepetida_AvisaDeQueNoHayNadaEnMarcha), false, null, Say(Promise));
+
+        var reply = await env.Runtime.HandleUserMessageAsync(Tenant, env.AgentId, "hazme un analisis");
+
+        Assert.Contains("no he lanzado ninguna skill", reply);
+        Assert.Equal(2, env.Provider.Calls.Count);
+    }
+
+    /// <summary>Lanza la skill, que se queda en pausa, y la termina como si se aprobara.</summary>
+    private static async Task FinishAfterPauseAsync(Env env, string status, string? output, string? error)
+    {
+        await env.Runtime.WakeAsync(Tenant, env.AgentId);
+        await WaitForAsync(async () =>
+        {
+            await using var db = CreateDb(env.DbName);
+            return await db.AgentMessages.AnyAsync(m => m.Content.Contains("en pausa"));
+        });
+        await using var edit = CreateDb(env.DbName);
+        Assert.Empty(await AgentRuntime.AgentsWithResultsAsync(edit));
+        var execution = await edit.ProjectExecutions.SingleAsync();
+        execution.Status = status;
+        execution.CompletedAt = DateTime.UtcNow;
+        var module = new AiModule { Id = Guid.NewGuid(), Name = "Informe", ProviderType = "OpenAI", ModuleType = "Text", ModelName = "m" };
+        var projectModule = new ProjectModule { Id = Guid.NewGuid(), ProjectId = env.ProjectId, AiModuleId = module.Id };
+        edit.AddRange(module, projectModule, new StepExecution
+        {
+            Id = Guid.NewGuid(), ExecutionId = execution.Id, ProjectModuleId = projectModule.Id, CreatedAt = DateTime.UtcNow,
+            Status = status, ErrorMessage = error,
+            OutputData = output is null ? null : JsonSerializer.Serialize(new StepOutput { Type = "text", Content = output }),
+        });
+        await edit.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task TrasUnaPausa_CuentaElResultadoUnaSolaVezYSinLanzarMas()
+    {
+        var env = await BuildAsync(nameof(TrasUnaPausa_CuentaElResultadoUnaSolaVezYSinLanzarMas), false, null, LaunchReply,
+            executionStatus: "WaitingForCheckpoint");
+        await FinishAfterPauseAsync(env, "Completed", "La home tarda 6 segundos", null);
+
+        await using var db = CreateDb(env.DbName);
+        Assert.Equal(env.AgentId, Assert.Single(await AgentRuntime.AgentsWithResultsAsync(db)));
+        // El modelo insiste en lanzar: al contar un resultado solo se propone.
+        Assert.Contains("Siguiente paso que propongo", await env.Runtime.ReportResultsAsync(Tenant, env.AgentId));
+        Assert.Contains("La home tarda 6 segundos", env.Provider.Calls[^1].Input);
+        Assert.Equal(1, await db.AgentSkillRuns.CountAsync());
+
+        var calls = env.Provider.Calls.Count;
+        Assert.Equal("", await env.Runtime.ReportResultsAsync(Tenant, env.AgentId));
+        Assert.Equal(calls, env.Provider.Calls.Count);
+        Assert.Empty(await AgentRuntime.AgentsWithResultsAsync(db));
+    }
+
+    [Fact]
+    public async Task SiFalla_DiceElMotivo()
+    {
+        var env = await BuildAsync(nameof(SiFalla_DiceElMotivo), false, null, LaunchReply, executionStatus: "WaitingForInput");
+        await FinishAfterPauseAsync(env, "Failed", null, "API key caducada");
+
+        await env.Runtime.HandleUserMessageAsync(Tenant, env.AgentId, "como va?");
+
+        await using var db = CreateDb(env.DbName);
+        Assert.Contains(await db.AgentMessages.ToListAsync(), m => m.Role == "system" && m.Content.Contains("API key caducada"));
+        Assert.Contains("API key caducada", env.Provider.Calls[^1].Input);
+    }
+
+    [Theory]
+    [InlineData("Voy a revisar la web.", true)]
+    [InlineData("Realizaré un análisis completo.", true)]
+    [InlineData("Estoy analizando los datos.", true)]
+    [InlineData("Voy a revisar la web, ¿te parece bien?", false)]
+    [InlineData("Voy a esperar a que lo apruebes.", false)]
+    [InlineData("Sí, el artículo ya está publicado.", false)]
+    public void DetectaPromesasVacias(string reply, bool expected) =>
+        Assert.Equal(expected, AgentBrain.IsEmptyPromise(AgentBrain.ParseDecision(Say(reply))));
 
     private static async Task DeclareUrlAsync(Env env, string? saved = null)
     {

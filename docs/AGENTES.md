@@ -82,11 +82,15 @@ hace un solo turno a la vez.
    la fecha local, y cada skill con su id, su descripción, sus variables, el cupo que
    le queda hoy y su **estado** (ajustes, programación y cola; ver "Cambios en los
    pipelines").
-3. La entrada lleva los últimos 20 mensajes, los últimos 10 usos de skills y lo que
-   dispara el turno.
+3. La entrada lleva los últimos 20 mensajes, los últimos 10 usos de skills, la salida
+   completa de los 2 últimos usos terminados (máximo 7 días y 8.000 caracteres por uso) y
+   lo que dispara el turno.
 4. El modelo responde **solo JSON**:
    `{"reply": "...", "actions": [{"skill_id", "prompt", "variables", "reason"}], "changes": [{"type", "project_id", "payload", "reason"}], "save_variables": [{"skill_id", "variables"}], "tasks_update": null}`.
    Si no devuelve JSON válido, el texto se toma como respuesta y no se ejecuta nada.
+   Si anuncia trabajo ("voy a analizar…") sin ninguna acción
+   (`AgentBrain.IsEmptyPromise`), se le pide una vez que lo corrija; si insiste, la
+   respuesta avisa de que no hay nada en marcha.
 5. Cada acción se valida (`AgentBrain.Validate`): la skill tiene que estar asignada,
    el prompt no puede estar vacío y tiene que quedar cupo. Las acciones de un mismo turno
    consumen cupo entre sí. Las rechazadas quedan como `Blocked` y el agente lo dice
@@ -96,9 +100,14 @@ hace un solo turno a la vez.
    tareas.
 7. Las skills aprobadas o autónomas se lanzan en segundo plano, **una detrás de otra**:
    el registro de cancelación es por pipeline y dos ejecuciones simultáneas del mismo se
-   pisarían. Al terminar se envía a Telegram el `ExecutionSummary` y el enlace al
-   pipeline (si hay `BaseUrl`). Si la ejecución queda en pausa por una interacción
-   humana, el uso sigue `Running` hasta que termine.
+   pisarían. Si la ejecución queda en pausa por una interacción humana, el uso sigue
+   `Running` hasta que termine.
+8. Al terminar una skill se envía el resumen (o el motivo del fallo) y el enlace al
+   pipeline (si hay `BaseUrl`), y el agente hace un **turno de resultado**: lee la salida
+   y cuenta sus conclusiones. En ese turno no lanza skills, solo propone el siguiente
+   paso, para que no se encadenen sin fin. `AgentSkillRun.ReportPending` marca lo que
+   falta por contar; si terminó tras una pausa, lo recoge
+   `AgentSchedulerBackgroundService` (cada 30 s) o el siguiente mensaje.
 
 Los `changes` no se lanzan: se proponen y esperan confirmación (siguiente sección).
 
@@ -177,7 +186,7 @@ Vacío significa automático (el barato).
     aplicar).
   - `AgentRuntime`.
   - `AgentSchedulerBackgroundService`: revisa cada 30 s y reclama cada despertar con
-    un `UPDATE` condicional sobre `NextWakeAt`.
+    un `UPDATE` condicional sobre `NextWakeAt`. También cuenta los resultados pendientes.
   - `AgentBotDirectory` y `AgentTelegramRouter`.
 - Endpoints en `Server/Endpoints/AgentEndpoints.cs`:
   - `/api/agents` (CRUD, más `skills`, `activity`, `chat`, `wake`,

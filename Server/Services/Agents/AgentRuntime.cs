@@ -17,6 +17,14 @@ namespace Server.Services.Agents
     {
         private const int HistoryMessages = 20;
         private const int RecentRuns = 10;
+        private const int MaxReplyTokens = 4000;
+
+        // Resultados completos que ve el agente: los ultimos usos terminados, acotados para
+        // que un pipeline con salidas enormes no dispare el coste del turno.
+        private const int ResultRuns = 2;
+        private const int ResultDays = 7;
+        private const int ResultRunChars = 8000;
+        private const int ResultStepChars = 5000;
 
         /// <summary>Prefijo del callback_data de los botones de aprobacion de los agentes.</summary>
         public const string CallbackApprove = "ag:ok:";
@@ -52,6 +60,20 @@ namespace Server.Services.Agents
         /// <summary>Despertar programado (o manual desde la web). Devuelve la respuesta.</summary>
         public Task<string> WakeAsync(string tenantDbName, Guid agentId, CancellationToken ct = default) =>
             RunTurnAsync(tenantDbName, agentId, AgentBrain.TriggerWake, null, ct);
+
+        /// <summary>Cuenta los resultados de las skills que han terminado y aun no se han
+        /// contado. Sin nada pendiente no hace nada.</summary>
+        public Task<string> ReportResultsAsync(string tenantDbName, Guid agentId, CancellationToken ct = default) =>
+            RunTurnAsync(tenantDbName, agentId, AgentBrain.TriggerResult, null, ct);
+
+        /// <summary>Agentes con alguna skill terminada sin contar (p. ej. tras aprobar una pausa).</summary>
+        public static async Task<List<Guid>> AgentsWithResultsAsync(UserDbContext db, CancellationToken ct = default)
+        {
+            var waiting = await db.AgentSkillRuns.Where(r => r.ReportPending).Select(r => r.AgentId).Distinct().ToListAsync(ct);
+            foreach (var agentId in waiting) await SyncRunningRunsAsync(db, agentId, ct);
+            return await db.AgentSkillRuns.Where(r => r.ReportPending && r.Status != AgentRunStatus.Running)
+                .Select(r => r.AgentId).Distinct().ToListAsync(ct);
+        }
 
         /// <summary>Respuesta a una propuesta pendiente (boton de Telegram o la web).</summary>
         public async Task<string> ResolveApprovalAsync(string tenantDbName, Guid runId, bool approved, CancellationToken ct = default)
@@ -156,6 +178,8 @@ namespace Server.Services.Agents
                 if (agent is null) return "Agente no encontrado.";
 
                 await SyncRunningRunsAsync(db, agentId, ct);
+                var delivered = await DeliverResultsAsync(db, telegram, agent, ct);
+                if (trigger == AgentBrain.TriggerResult && (!delivered || !agent.IsEnabled)) return "";
 
                 var now = DateTime.UtcNow;
                 var skills = await LoadSkillViewsAsync(db, descriptions, tenantDbName, agent, now, ct);
@@ -167,7 +191,7 @@ namespace Server.Services.Agents
 
                 if (trigger == AgentBrain.TriggerMessage)
                     AddMessage(db, agentId, "user", userText ?? "");
-                else
+                else if (trigger == AgentBrain.TriggerWake)
                     agent.LastWakeAt = now;
 
                 var model = await AgentAi.ResolveModelAsync(db, agent.ModelProvider, agent.ModelName,
@@ -182,9 +206,10 @@ namespace Server.Services.Agents
                 }
 
                 var system = AgentBrain.BuildSystemPrompt(agent, skills, AgentBrain.ToLocal(now, agent.TimeZone));
-                var input = AgentBrain.BuildInput(history, trigger, userText, recentRuns);
+                var input = AgentBrain.BuildInput(history, trigger, userText, recentRuns,
+                    await ResultsTextAsync(db, agentId, now, ct));
                 var (text, error) = await AgentAi.CompleteAsync(db, registry, model.Value.Provider, model.Value.Model,
-                    system, input, 2000, ct);
+                    system, input, MaxReplyTokens, ct);
 
                 if (text is null)
                 {
@@ -196,6 +221,15 @@ namespace Server.Services.Agents
                 }
 
                 var decision = AgentBrain.ParseDecision(text);
+                if (AgentBrain.IsEmptyPromise(decision))
+                {
+                    var (retry, _) = await AgentAi.CompleteAsync(db, registry, model.Value.Provider, model.Value.Model,
+                        system, AgentBrain.BuildCorrection(input, decision.Reply), MaxReplyTokens, ct);
+                    if (retry is not null) decision = AgentBrain.ParseDecision(retry);
+                    if (AgentBrain.IsEmptyPromise(decision))
+                        decision = decision with { Reply = decision.Reply + "\n\n(Aviso: no he lanzado ninguna skill, asi que no hay nada en marcha por este mensaje.)" };
+                }
+
                 var lines = new List<string>();
                 if (!string.IsNullOrWhiteSpace(decision.Reply)) lines.Add(decision.Reply);
 
@@ -228,6 +262,12 @@ namespace Server.Services.Agents
                     var name = byId.TryGetValue(action.ProjectId, out var sv) ? sv.Name : action.ProjectId.ToString();
                     // Lo que el agente indique para este uso manda sobre lo guardado.
                     var variables = ExecutionVariables.Merge(sv?.SavedVariables, action.Variables);
+                    // Contar un resultado no encadena skills: se podrian llamar sin fin.
+                    if (trigger == AgentBrain.TriggerResult)
+                    {
+                        if (rejection is null) lines.Add($"Siguiente paso que propongo: {name}: {Short(action.Prompt, 200)}. Dimelo y lo lanzo.");
+                        continue;
+                    }
                     var run = new AgentSkillRun
                     {
                         Id = Guid.NewGuid(),
@@ -425,11 +465,103 @@ namespace Server.Services.Agents
         {
             var runs = await db.AgentSkillRuns.Where(r => r.AgentId == agentId)
                 .OrderByDescending(r => r.CreatedAt).Take(RecentRuns)
-                .Join(db.Projects, r => r.ProjectId, p => p.Id, (r, p) => new { r.CreatedAt, r.Status, r.Prompt, p.Name, r.Error })
+                .Join(db.Projects, r => r.ProjectId, p => p.Id, (r, p) => new { r.CreatedAt, r.Status, r.Prompt, p.Name, r.Error, r.ExecutionId })
                 .ToListAsync(ct);
-            return runs.Select(r => $"{r.CreatedAt:yyyy-MM-dd HH:mm} UTC - {r.Name} - {r.Status}"
+            return runs.Select(r => $"{r.CreatedAt:yyyy-MM-dd HH:mm} UTC - {r.Name} - "
+                + (r.Status == AgentRunStatus.Running && r.ExecutionId != null ? "en pausa, esperando que una persona la apruebe" : r.Status)
                 + (string.IsNullOrWhiteSpace(r.Prompt) ? "" : $" - prompt: {Short(r.Prompt!, 120)}")
                 + (string.IsNullOrWhiteSpace(r.Error) ? "" : $" - error: {Short(r.Error!, 120)}")).ToList();
+        }
+
+        /// <summary>Anota en la conversacion (y en Telegram) las skills terminadas que aun no
+        /// se habian contado. Devuelve si habia alguna.</summary>
+        private async Task<bool> DeliverResultsAsync(UserDbContext db, TelegramService telegram, Agent agent, CancellationToken ct)
+        {
+            var runs = await db.AgentSkillRuns
+                .Where(r => r.AgentId == agent.Id && r.ReportPending && r.Status != AgentRunStatus.Running)
+                .OrderBy(r => r.FinishedAt).ToListAsync(ct);
+            if (runs.Count == 0) return false;
+
+            var messages = new List<string>();
+            foreach (var run in runs)
+            {
+                var name = await db.Projects.Where(p => p.Id == run.ProjectId).Select(p => p.Name).FirstOrDefaultAsync(ct) ?? "(pipeline borrado)";
+                if (run.Status == AgentRunStatus.Failed && string.IsNullOrWhiteSpace(run.Error))
+                    run.Error = await db.StepExecutions
+                        .Where(s => s.ExecutionId == run.ExecutionId && s.ErrorMessage != null && s.ErrorMessage != "")
+                        .OrderByDescending(s => s.CreatedAt).Select(s => s.ErrorMessage).FirstOrDefaultAsync(ct);
+                var summary = await db.ProjectExecutions.Where(e => e.Id == run.ExecutionId)
+                    .Select(e => e.ExecutionSummary).FirstOrDefaultAsync(ct);
+
+                var message = run.Status == AgentRunStatus.Completed ? $"Terminado: {name}." : $"Ha fallado: {name}.";
+                if (!string.IsNullOrWhiteSpace(run.Error)) message += $" {Short(run.Error!, 500)}";
+                if (!string.IsNullOrWhiteSpace(summary)) message += $"\n\n{Short(summary!, 2500)}";
+                if (ProjectLink(run.ProjectId) is { } link) message += $"\n\n{link}";
+
+                AddMessage(db, agent.Id, "system", message);
+                messages.Add(message);
+                run.ReportPending = false;
+            }
+            await db.SaveChangesAsync(ct);
+            foreach (var message in messages) await SendAsync(telegram, agent, message);
+            return true;
+        }
+
+        /// <summary>Lo que produjeron los ultimos usos terminados, paso a paso, para que el
+        /// agente trabaje con el contenido y no solo con el resumen.</summary>
+        private static async Task<string> ResultsTextAsync(UserDbContext db, Guid agentId, DateTime now, CancellationToken ct)
+        {
+            var since = now.AddDays(-ResultDays);
+            var runs = await db.AgentSkillRuns
+                .Where(r => r.AgentId == agentId && r.ExecutionId != null && r.FinishedAt >= since
+                    && (r.Status == AgentRunStatus.Completed || r.Status == AgentRunStatus.Failed))
+                .OrderByDescending(r => r.FinishedAt).Take(ResultRuns)
+                .Join(db.Projects, r => r.ProjectId, p => p.Id, (r, p) => new { r.ExecutionId, r.Status, r.FinishedAt, r.Error, p.Name })
+                .ToListAsync(ct);
+
+            var sb = new System.Text.StringBuilder();
+            foreach (var run in runs.OrderByDescending(r => r.FinishedAt))
+            {
+                sb.AppendLine($"## {run.Name} - {run.Status} ({run.FinishedAt:yyyy-MM-dd HH:mm} UTC)");
+                if (!string.IsNullOrWhiteSpace(run.Error)) sb.AppendLine($"Error: {Short(run.Error!, 500)}");
+
+                // Start y StaticText solo repiten el prompt y la configuracion.
+                var steps = await db.StepExecutions
+                    .Where(s => s.ExecutionId == run.ExecutionId && s.Status == "Completed" && s.OutputData != null
+                        && s.ProjectModule.AiModule.ModuleType != "Start" && s.ProjectModule.AiModule.ModuleType != "StaticText")
+                    .OrderByDescending(s => s.CreatedAt)
+                    .Select(s => new { Name = s.ProjectModule.StepName ?? s.ProjectModule.AiModule.Name, s.OutputData })
+                    .ToListAsync(ct);
+
+                // Si no cabe todo, mandan los ultimos pasos: son los que llevan el resultado.
+                var budget = ResultRunChars;
+                var seen = new HashSet<string>();
+                var parts = new List<string>();
+                foreach (var step in steps)
+                {
+                    var text = OutputText(step.OutputData!);
+                    if (text.Length == 0 || !seen.Add(text)) continue;
+                    if (budget <= 0) break;
+                    text = Short(text, Math.Min(budget, ResultStepChars));
+                    budget -= text.Length;
+                    parts.Add($"[{step.Name}]\n{text}");
+                }
+                parts.Reverse();
+                sb.AppendLine(parts.Count == 0 ? "(sin salida de texto)" : string.Join("\n", parts)).AppendLine();
+            }
+            return sb.ToString();
+        }
+
+        private static string OutputText(string outputData)
+        {
+            try
+            {
+                var output = JsonSerializer.Deserialize<StepOutput>(outputData);
+                if (!string.IsNullOrWhiteSpace(output?.Content)) return output.Content.Trim();
+                var items = string.Join("\n", output?.Items?.Select(i => i.Content) ?? []);
+                return (string.IsNullOrWhiteSpace(items) ? output?.Summary ?? "" : items).Trim();
+            }
+            catch (JsonException) { return outputData.Trim(); }
         }
 
         /// <summary>Actualiza los usos que quedaron en pausa (interaccion humana) con el
@@ -494,7 +626,9 @@ namespace Server.Services.Agents
                 run.Status = AgentRunStatus.Failed;
                 run.Error = "El pipeline no existe o esta en la papelera.";
                 run.FinishedAt = DateTime.UtcNow;
+                run.ReportPending = true;
                 await db.SaveChangesAsync();
+                await ReportResultsAsync(tenantDbName, agent.Id);
                 return;
             }
 
@@ -503,45 +637,41 @@ namespace Server.Services.Agents
                 : JsonSerializer.Deserialize<Dictionary<string, string>>(run.VariablesJson!);
 
             var ct = _cancellation.Register(project.Id);
-            string message;
             try
             {
                 var execution = await executor.ExecuteAsync(project.Id, run.Prompt, db, tenantDbName, ct, true, variables);
                 run.ExecutionId = execution.Id;
                 run.Status = MapExecutionStatus(execution.Status);
                 if (run.Status != AgentRunStatus.Running) run.FinishedAt = DateTime.UtcNow;
-
-                message = run.Status switch
-                {
-                    AgentRunStatus.Completed => $"Terminado: {project.Name}.",
-                    AgentRunStatus.Failed => $"Ha fallado: {project.Name} ({execution.Status}).",
-                    _ => $"{project.Name} esta en pausa esperando una respuesta humana.",
-                };
-                if (!string.IsNullOrWhiteSpace(execution.ExecutionSummary))
-                    message += $"\n\n{Short(execution.ExecutionSummary!, 2500)}";
             }
             catch (OperationCanceledException)
             {
                 run.Status = AgentRunStatus.Failed;
                 run.Error = "Cancelado.";
                 run.FinishedAt = DateTime.UtcNow;
-                message = $"Cancelado: {project.Name}.";
             }
             catch (Exception ex)
             {
                 run.Status = AgentRunStatus.Failed;
                 run.Error = ex.Message;
                 run.FinishedAt = DateTime.UtcNow;
-                message = $"Ha fallado: {project.Name}. {Short(ex.Message, 500)}";
             }
             finally
             {
                 _cancellation.Remove(project.Id);
             }
 
-            var link = ProjectLink(project.Id);
-            if (link is not null) message += $"\n\n{link}";
+            run.ReportPending = true;
+            if (run.Status != AgentRunStatus.Running)
+            {
+                await db.SaveChangesAsync();
+                await ReportResultsAsync(tenantDbName, agent.Id);
+                return;
+            }
 
+            // En pausa: cuando termine, AgentSchedulerBackgroundService contara el resultado.
+            var message = $"{project.Name} esta en pausa esperando una respuesta humana. Cuando termine te cuento el resultado.";
+            if (ProjectLink(project.Id) is { } link) message += $"\n\n{link}";
             AddMessage(db, agent.Id, "system", message);
             await db.SaveChangesAsync();
             await SendAsync(telegram, agent, message);

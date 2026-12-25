@@ -6,7 +6,8 @@ using Server.Services.Scheduler;
 namespace Server.Services.Agents
 {
     /// <summary>
-    /// Despierta a los agentes segun su cron (<see cref="Server.Models.Agent.WakeCron"/>).
+    /// Despierta a los agentes segun su cron (<see cref="Server.Models.Agent.WakeCron"/>) y les
+    /// hace contar el resultado de las skills que terminan despues de una pausa.
     /// Igual que el scheduler de pipelines: reclama el despertar avanzando NextWakeAt con
     /// un UPDATE condicional, para que dos instancias no despierten al mismo agente dos veces.
     /// </summary>
@@ -58,6 +59,13 @@ namespace Server.Services.Agents
                 .Where(a => a.IsEnabled && a.WakeEnabled && a.WakeCron != null && a.NextWakeAt != null && a.NextWakeAt <= now)
                 .Select(a => new { a.Id, a.Name, a.WakeCron, a.TimeZone, a.NextWakeAt })
                 .ToListAsync(ct);
+
+            foreach (var agentId in await AgentRuntime.AgentsWithResultsAsync(db, ct))
+                _ = Task.Run(async () =>
+                {
+                    try { await _runtime.ReportResultsAsync(dbName, agentId); }
+                    catch (Exception ex) { _log.LogError(ex, "[AgentScheduler] Fallo al contar resultados del agente {AgentId}", agentId); }
+                });
 
             foreach (var a in due)
             {

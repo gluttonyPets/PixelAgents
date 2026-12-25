@@ -88,6 +88,9 @@ namespace Server.Models
         public string Status { get; set; } = AgentRunStatus.Running;
         public Guid? ExecutionId { get; set; }
         public string? Error { get; set; }
+        /// <summary>true desde que se ejecuta hasta que el agente cuenta el resultado. Cubre
+        /// las ejecuciones que se quedan en pausa y terminan mas tarde.</summary>
+        public bool ReportPending { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime? FinishedAt { get; set; }
     }
