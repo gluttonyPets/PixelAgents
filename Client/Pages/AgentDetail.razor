@@ -21,7 +21,7 @@ else
 {
     <div class="page-header">
         <div class="page-title">
-            <a class="text-sm text-muted" href="/agentes"><i class="bi bi-arrow-left"></i> Agentes</a>
+            <a class="agent-back" href="/agentes"><i class="bi bi-arrow-left"></i>Agentes</a>
             <h2 class="agent-title">
                 <span class="agent-avatar"><i class="bi bi-robot"></i></span> @_agent.Name
                 @if (!_agent.IsEnabled)
@@ -79,6 +79,10 @@ else
                 {
                     <span class="badge badge-warning">@PendingCount</span>
                 }
+                @if (slug == "skills" && _agent.Skills.Count > 0)
+                {
+                    <span class="badge badge-muted">@_agent.Skills.Count</span>
+                }
             </button>
         }
     </div>
@@ -134,9 +138,8 @@ else
 
             case "skills":
                 <p class="text-muted text-sm">
-                    Cada skill es un pipeline que el agente puede lanzar con un prompt. Decide el solo cuando usarla
-                    leyendo su descripcion, que se genera con un modelo barato (Configuracion &gt; Agentes).
-                    Tu decides cuales tiene y cuantas veces al dia puede usar cada una.
+                    Pipelines que el agente puede lanzar. Tu eliges cuales y cuantas veces al dia;
+                    el decide cuando usarlos leyendo su descripcion.
                 </p>
 
                 <div class="agent-skill-add">
@@ -157,50 +160,64 @@ else
                 {
                     <div class="apikeys-empty"><div class="apikeys-empty-desc">Sin skills: el agente solo puede conversar.</div></div>
                 }
+                <div class="agent-skill-grid">
                 @foreach (var s in _agent.Skills)
                 {
-                    <div class="agent-skill">
+                    var (summary, details) = SkillText.Split(s.Description);
+                    var spent = s.MaxRunsPerDay is { } limit && s.UsedToday >= limit;
+                    var editing = _editingDescription == s.ProjectId;
+                    <div class="agent-skill @(editing ? "is-editing" : "")" @key="s.Id">
                         <div class="agent-skill-head">
-                            <a class="agent-skill-name" href="/projects/@s.ProjectId"><i class="bi bi-diagram-3"></i> @s.ProjectName</a>
-                            <span class="agent-skill-quota" title="Usos hoy / maximo diario">
-                                Hoy @s.UsedToday / @(s.MaxRunsPerDay?.ToString() ?? "∞")
-                            </span>
-                            <label class="agent-skill-max">
-                                Max/dia
-                                <input type="number" min="0" value="@s.MaxRunsPerDay" placeholder="∞"
-                                       @onchange="e => UpdateMax(s, e.Value?.ToString())" />
-                            </label>
-                            <button class="btn btn-sm btn-danger" title="Quitar skill" @onclick="() => RemoveSkill(s)"><i class="bi bi-x-lg"></i></button>
+                            <span class="agent-avatar"><i class="bi bi-diagram-3"></i></span>
+                            <a class="agent-skill-name" href="/projects/@s.ProjectId" title="Abrir el pipeline">@s.ProjectName</a>
+                            <button class="icon-btn" title="Regenerar la descripcion" @onclick="() => Regenerate(s)" disabled="@(_regenerating == s.ProjectId)">
+                                <i class="bi @(_regenerating == s.ProjectId ? "bi-hourglass-split" : "bi-stars")"></i>
+                            </button>
+                            <button class="icon-btn" title="Editar la descripcion" @onclick="() => EditDescription(s)"><i class="bi bi-pencil"></i></button>
+                            <button class="icon-btn icon-btn-danger" title="Quitar skill" @onclick="() => RemoveSkill(s)"><i class="bi bi-x-lg"></i></button>
                         </div>
 
-                        @if (_editingDescription == s.ProjectId)
+                        @if (editing)
                         {
-                            <textarea rows="8" @bind="_descriptionDraft"></textarea>
-                            <div class="agent-skill-desc-actions">
-                                <button class="btn btn-sm btn-primary" @onclick="() => SaveDescription(s)">Guardar descripcion</button>
+                            <textarea rows="12" @bind="_descriptionDraft"></textarea>
+                            <div class="agent-panel-actions">
                                 <button class="btn btn-sm" @onclick="() => _editingDescription = null">Cancelar</button>
+                                <button class="btn btn-sm btn-primary" @onclick="() => SaveDescription(s)">Guardar descripcion</button>
                             </div>
                         }
                         else
                         {
-                            <pre class="agent-skill-desc">@(s.Description ?? "Sin descripcion todavia. Se genera sola en segundo plano; si no aparece, pulsa Regenerar para ver el motivo.")</pre>
-                            <div class="agent-skill-desc-actions">
-                                @if (s.DescriptionStale && s.Description is not null)
-                                {
-                                    <span class="badge badge-warning">El pipeline ha cambiado: se regenerara en el proximo uso</span>
-                                }
-                                @if (s.DescriptionUpdatedAt is { } at)
-                                {
-                                    <span class="text-sm text-muted">Actualizada @at.ToLocalTime().ToString("dd MMM HH:mm")</span>
-                                }
-                                <button class="btn btn-sm" @onclick="() => Regenerate(s)" disabled="@(_regenerating == s.ProjectId)">
-                                    <i class="bi bi-stars"></i> @(_regenerating == s.ProjectId ? "Generando..." : "Regenerar")
-                                </button>
-                                <button class="btn btn-sm" @onclick="() => EditDescription(s)"><i class="bi bi-pencil"></i> Editar</button>
-                            </div>
+                            <p class="agent-skill-summary">@(summary ?? "Sin descripcion todavia. Se genera sola en segundo plano; si no aparece, pulsa las estrellas para generarla y ver el motivo.")</p>
+                            @if (details is not null)
+                            {
+                                <details class="agent-skill-details">
+                                    <summary>Ver descripcion completa</summary>
+                                    <div>@details</div>
+                                </details>
+                            }
+                            @if (s.DescriptionStale && s.Description is not null)
+                            {
+                                <span class="badge badge-warning">El pipeline ha cambiado: se regenerara en el proximo uso</span>
+                            }
                         }
+
+                        <div class="agent-skill-foot">
+                            <span class="badge @(spent ? "badge-warning" : "badge-muted")" title="Usos de hoy / maximo diario">
+                                Hoy @s.UsedToday@(s.MaxRunsPerDay is { } m ? $" de {m}" : "")
+                            </span>
+                            @if (s.DescriptionUpdatedAt is { } at)
+                            {
+                                <span class="agent-skill-date" title="Ultima actualizacion de la descripcion">@at.ToLocalTime().ToString("dd MMM HH:mm")</span>
+                            }
+                            <label class="agent-skill-max">
+                                Maximo al dia
+                                <input type="number" min="0" value="@s.MaxRunsPerDay" placeholder="∞"
+                                       @onchange="e => UpdateMax(s, e.Value?.ToString())" />
+                            </label>
+                        </div>
                     </div>
                 }
+                </div>
                 break;
 
             case "horario":
@@ -354,7 +371,8 @@ else
                         {
                             <p class="text-muted text-sm">Sin mensajes todavia. Escribele aqui o por Telegram, o pulsa "Despertar ahora".</p>
                         }
-                        @foreach (var m in _activity.Messages)
+                        @* Del ultimo al primero: con column-reverse el chat se abre por lo mas reciente. *@
+                        @foreach (var m in _activity.Messages.AsEnumerable().Reverse())
                         {
                             <div class="agent-msg agent-msg-@m.Role">
                                 <span class="agent-msg-meta">@AgentLabels.Role(m.Role) &middot; @m.CreatedAt.ToLocalTime().ToString("dd MMM HH:mm")</span>
