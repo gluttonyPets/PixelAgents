@@ -1,15 +1,14 @@
 # Estadisticas de Buffer
 
-La pagina **Estadisticas** (`/estadisticas`) muestra el rendimiento de lo
-publicado en un canal de Buffer: los totales del periodo y una tabla por post que
-se puede ordenar por cualquier metrica.
+`BufferMetricsService` lee el rendimiento de lo publicado en un canal de Buffer:
+los totales del periodo y el detalle por post. Es la base del futuro modulo de
+estadisticas para pipelines; hoy no lo usa ninguna pantalla ni modulo.
 
 ## Como funciona
 
-- Usa las conexiones de **Redes sociales** (`SocialConnection`): API key y canal.
-  No hace falta configurar nada mas.
-- El endpoint `GET /api/social-connections/{id}/stats?days=N` (de 1 a 365 dias,
-  30 por defecto) llama a `BufferMetricsService`, que hace las consultas
+- Recibe la API key personal y el canal de Buffer, los mismos datos que guardan las
+  conexiones de **Redes sociales** (`SocialConnection`).
+- `GetChannelStatsAsync` acepta de 1 a 365 dias y hace las consultas
   GraphQL a `https://api.buffer.com`:
   1. `account { organizations { id } }`: usa la primera organizacion.
   2. `aggregatedPostMetrics`: totales de la ventana para el canal.
@@ -42,6 +41,7 @@ Referencia: <https://developers.buffer.com/guides/post-metrics.html>.
 
 ## Siguientes pasos posibles
 
+- Crear el modulo que use el servicio dentro de un pipeline.
 - Guardar una foto diaria de las metricas para tener historico mas alla de los
   30 dias en que Buffer las actualiza.
 - Comparar periodos (por ejemplo, trimestre contra trimestre) y filtrar por
