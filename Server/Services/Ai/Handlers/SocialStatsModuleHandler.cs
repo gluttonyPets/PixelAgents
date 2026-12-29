@@ -94,6 +94,10 @@ public class SocialStatsModuleHandler : IModuleHandler
             ? "su clave de Buffer no tiene el permiso insights:read. Crea en Buffer una clave que lo incluya y ponla en Configuracion > Redes sociales."
             : error;
 
+    /// <summary>
+    /// Cuentas asignadas al pipeline. El nodo no tiene selector propio a proposito: si lo tuviera,
+    /// mandaria sobre los ajustes y cambiar alli la cuenta no tendria efecto.
+    /// </summary>
     private static async Task<List<SocialConnection>> ResolveConnectionsAsync(UserDbContext db, ModuleExecutionContext ctx)
     {
         List<Guid?> ids =
