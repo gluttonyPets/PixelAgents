@@ -345,7 +345,12 @@ al chat del proyecto pidiendo una nueva planificacion. La respuesta del usuario 
 `TelegramUpdateHandler`, que toma la respuesta como la tematica y busca los temas con
 `PromptPlannerService` (o, si no hay API Key, toma cada linea como un prompt), los encola como
 `PlannedPrompt` para las proximas corridas y contesta con la lista de temas elegidos.
-Solo se abre una peticion por proyecto a la vez.
+Solo se abre una peticion por proyecto a la vez; si sigue sin respuesta, cada corrida que se
+salta por eso repite el aviso en el chat (se puede citar cualquiera de los mensajes).
+
+`ProjectSchedules.LastRunAt` solo cambia cuando la programacion crea una ejecucion. Si tocaba
+ejecutar y no se creo ninguna (cola vacia, pipeline sin modulo de Inicio...), se guardan
+`LastSkippedAt` y `LastSkipReason`, que Ajustes > Programacion muestra como "Ultima omitida".
 
 ### Correlacion de respuestas: dos pipelines en el mismo chat
 

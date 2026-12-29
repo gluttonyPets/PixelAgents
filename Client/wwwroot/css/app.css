@@ -2007,6 +2007,18 @@ a.link:hover { text-decoration: underline; }
     font-size: 0.72rem;
 }
 
+.schedule-days {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1rem;
+}
+
+.schedule-days .execute-history-toggle {
+    display: flex;
+    margin: 0;
+    font-size: 0.82rem;
+}
+
 /* Project grid & cards */
 .project-grid {
     display: grid;

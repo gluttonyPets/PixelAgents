@@ -343,6 +343,8 @@ public static class PipelineExporter
         ["tematicasAutomaticas"] = s.AutoPlanTopics,
         ["noRepiteTematicas"] = s.UseHistory,
         ["ultimaEjecucionUtc"] = s.LastRunAt?.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+        ["ultimaOmitidaUtc"] = s.LastSkippedAt?.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+        ["motivoOmitida"] = Trimmed(s.LastSkipReason),
         ["proximaEjecucionUtc"] = s.NextRunAt?.ToString("yyyy-MM-ddTHH:mm:ssZ"),
     };
 

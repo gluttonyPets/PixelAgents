@@ -3801,7 +3801,8 @@ app.MapGet("/api/projects/{projectId:guid}/schedule", async (
         schedule.CronExpression, schedule.TimeZone, schedule.UserInput, schedule.UseHistory, schedule.UsePromptQueue,
         schedule.LastRunAt, schedule.NextRunAt,
         schedule.CreatedAt, schedule.UpdatedAt,
-        ExecutionVariables.Parse(schedule.VariablesJson), schedule.AutoPlanTopics));
+        ExecutionVariables.Parse(schedule.VariablesJson), schedule.AutoPlanTopics,
+        schedule.LastSkippedAt, schedule.LastSkipReason));
 }).RequireAuthorization();
 
 // Proyecta las proximas ejecuciones programadas encadenando el cron sobre si mismo.
@@ -3893,7 +3894,8 @@ app.MapPost("/api/projects/{projectId:guid}/schedule", async (
         schedule.CronExpression, schedule.TimeZone, schedule.UserInput, schedule.UseHistory, schedule.UsePromptQueue,
         schedule.LastRunAt, schedule.NextRunAt,
         schedule.CreatedAt, schedule.UpdatedAt,
-        ExecutionVariables.Parse(schedule.VariablesJson), schedule.AutoPlanTopics));
+        ExecutionVariables.Parse(schedule.VariablesJson), schedule.AutoPlanTopics,
+        schedule.LastSkippedAt, schedule.LastSkipReason));
 }).RequireAuthorization();
 
 app.MapPut("/api/projects/{projectId:guid}/schedule", async (
@@ -3928,7 +3930,8 @@ app.MapPut("/api/projects/{projectId:guid}/schedule", async (
         schedule.CronExpression, schedule.TimeZone, schedule.UserInput, schedule.UseHistory, schedule.UsePromptQueue,
         schedule.LastRunAt, schedule.NextRunAt,
         schedule.CreatedAt, schedule.UpdatedAt,
-        ExecutionVariables.Parse(schedule.VariablesJson), schedule.AutoPlanTopics));
+        ExecutionVariables.Parse(schedule.VariablesJson), schedule.AutoPlanTopics,
+        schedule.LastSkippedAt, schedule.LastSkipReason));
 }).RequireAuthorization();
 
 app.MapDelete("/api/projects/{projectId:guid}/schedule", async (

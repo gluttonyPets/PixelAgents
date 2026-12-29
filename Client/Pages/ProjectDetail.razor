@@ -1728,6 +1728,14 @@ else
                                             <strong>@_schedule.LastRunAt.Value.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</strong>
                                         </div>
                                     }
+                                    @if (_schedule.LastSkippedAt is { } skippedAt && !(_schedule.LastRunAt >= skippedAt))
+                                    {
+                                        <div class="schedule-status-item">
+                                            <span class="text-muted">Ultima omitida</span>
+                                            <strong style="color: var(--warning);">@skippedAt.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</strong>
+                                            <span class="text-muted">@_schedule.LastSkipReason</span>
+                                        </div>
+                                    }
                                 </div>
                             }
 
@@ -1769,19 +1777,20 @@ else
                             }
                             else if (_schedPreset == "weekly")
                             {
-                                <div class="form-row" style="grid-template-columns: 1fr 1fr 1fr;">
-                                    <div class="form-group">
-                                        <label>Dia de la semana</label>
-                                        <select @bind="_schedDayOfWeek">
-                                            <option value="1">Lunes</option>
-                                            <option value="2">Martes</option>
-                                            <option value="3">Miercoles</option>
-                                            <option value="4">Jueves</option>
-                                            <option value="5">Viernes</option>
-                                            <option value="6">Sabado</option>
-                                            <option value="0">Domingo</option>
-                                        </select>
+                                <div class="form-group">
+                                    <label>Dias de la semana</label>
+                                    <div class="schedule-days">
+                                        @foreach (var (day, name) in WeeklyDays.All)
+                                        {
+                                            <label class="execute-history-toggle">
+                                                <input type="checkbox" checked="@_schedDays.Contains(day)"
+                                                       @onchange="@(e => ToggleScheduleDay(day, e.Value is true))" />
+                                                <span>@name</span>
+                                            </label>
+                                        }
                                     </div>
+                                </div>
+                                <div class="form-row">
                                     <div class="form-group">
                                         <label>Hora (0-23)</label>
                                         <input type="number" min="0" max="23" @bind="_schedHour1" />
@@ -2454,7 +2463,7 @@ else
     private int _schedMinute1 = 0;
     private int _schedHour2 = 18;
     private int _schedMinute2 = 0;
-    private string _schedDayOfWeek = "1";
+    private HashSet<int> _schedDays = [1];
     private string _schedCron = "";
     private string _schedTimeZone = "Europe/Madrid";
     private string _schedUserInput = "";
@@ -2920,9 +2929,15 @@ else
         {
             "daily" => $"{_schedMinute1} {_schedHour1} * * *",
             "twice" => $"{_schedMinute1} {_schedHour1},{_schedHour2} * * *",
-            "weekly" => $"{_schedMinute1} {_schedHour1} * * {_schedDayOfWeek}",
+            "weekly" => $"{_schedMinute1} {_schedHour1} * * {WeeklyDays.ToCron(_schedDays)}",
             _ => _schedCron
         };
+    }
+
+    private void ToggleScheduleDay(int day, bool selected)
+    {
+        if (selected) _schedDays.Add(day);
+        else _schedDays.Remove(day);
     }
 
     private void DetectPresetFromCron(string cron)
@@ -2958,12 +2973,13 @@ else
 
         // weekly: M H * * DOW
         if (parts[2] == "*" && parts[3] == "*" && parts[4] != "*"
-            && int.TryParse(parts[0], out var m3) && int.TryParse(parts[1], out var h3))
+            && int.TryParse(parts[0], out var m3) && int.TryParse(parts[1], out var h3)
+            && WeeklyDays.Parse(parts[4]) is { } days)
         {
             _schedPreset = "weekly";
             _schedMinute1 = m3;
             _schedHour1 = h3;
-            _schedDayOfWeek = parts[4];
+            _schedDays = days;
             return;
         }
 
@@ -2977,6 +2993,13 @@ else
         _schedSaving = true;
         try
         {
+            if (_schedPreset == "weekly" && _schedDays.Count == 0)
+            {
+                _schedError = "Elige al menos un dia de la semana.";
+                _schedSaving = false;
+                return;
+            }
+
             var cron = BuildCronFromPreset();
             if (string.IsNullOrWhiteSpace(cron))
             {

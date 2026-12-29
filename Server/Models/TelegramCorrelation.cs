@@ -68,6 +68,10 @@ namespace Server.Models
         public void SetPreviousParts(IReadOnlyCollection<long> ids) =>
             PreviousPartIds = ids.Count == 0 ? null : $",{string.Join(",", ids)},";
 
+        /// <summary>Anade un mensaje anterior sin perder los que ya hubiera.</summary>
+        public void AddPreviousPart(long id) =>
+            PreviousPartIds = (PreviousPartIds ?? ",") + $"{id},";
+
         /// <summary>
         /// Hilo (forum topic) de la ejecucion, cuando el chat es un supergrupo con Temas.
         /// Todos los mensajes de la ejecucion van a este hilo y todo lo que llegue por el

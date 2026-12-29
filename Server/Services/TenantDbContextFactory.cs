@@ -235,6 +235,8 @@ namespace Server.Services
             RunSafe(ctx, @"ALTER TABLE ""ProjectSchedules"" ADD COLUMN IF NOT EXISTS ""UsePromptQueue"" boolean NOT NULL DEFAULT false", log);
             RunSafe(ctx, @"ALTER TABLE ""ProjectSchedules"" ADD COLUMN IF NOT EXISTS ""AutoPlanTopics"" boolean NOT NULL DEFAULT false", log);
             RunSafe(ctx, @"ALTER TABLE ""ProjectSchedules"" ADD COLUMN IF NOT EXISTS ""VariablesJson"" text", log);
+            RunSafe(ctx, @"ALTER TABLE ""ProjectSchedules"" ADD COLUMN IF NOT EXISTS ""LastSkippedAt"" timestamp with time zone", log);
+            RunSafe(ctx, @"ALTER TABLE ""ProjectSchedules"" ADD COLUMN IF NOT EXISTS ""LastSkipReason"" text", log);
 
             // ── Planned Prompts queue (planificador de ejecuciones) ──
             RunSafe(ctx, @"

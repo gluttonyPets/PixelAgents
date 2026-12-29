@@ -368,7 +368,8 @@ public record UpdateProjectModuleRequest(string? StepName, string? Configuration
         string? UserInput, bool UseHistory, bool UsePromptQueue,
         DateTime? LastRunAt, DateTime? NextRunAt,
         DateTime CreatedAt, DateTime UpdatedAt,
-        Dictionary<string, string>? Variables = null, bool AutoPlanTopics = false);
+        Dictionary<string, string>? Variables = null, bool AutoPlanTopics = false,
+        DateTime? LastSkippedAt = null, string? LastSkipReason = null);
 
     /// <summary>Una ejecucion futura proyectada: cuando se lanzara, con que prompt de
     /// la cola y con que valor de las variables del pipeline.</summary>

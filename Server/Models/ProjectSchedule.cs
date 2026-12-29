@@ -32,7 +32,15 @@ namespace Server.Models
         /// genera solo las siguientes tematicas, sin que nadie las escriba.</summary>
         public bool AutoPlanTopics { get; set; } = false;
 
+        /// <summary>Ultima vez que la programacion lanzo de verdad una ejecucion.</summary>
         public DateTime? LastRunAt { get; set; }
+
+        /// <summary>Ultima vez que tocaba ejecutar y no se llego a crear la ejecucion.</summary>
+        public DateTime? LastSkippedAt { get; set; }
+
+        /// <summary>Motivo, para el usuario, de <see cref="LastSkippedAt"/>.</summary>
+        public string? LastSkipReason { get; set; }
+
         public DateTime? NextRunAt { get; set; }
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }

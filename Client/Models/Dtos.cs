@@ -420,7 +420,8 @@ public record ScheduleResponse(
     string? UserInput, bool UseHistory, bool UsePromptQueue,
     DateTime? LastRunAt, DateTime? NextRunAt,
     DateTime CreatedAt, DateTime UpdatedAt,
-    Dictionary<string, string>? Variables = null, bool AutoPlanTopics = false);
+    Dictionary<string, string>? Variables = null, bool AutoPlanTopics = false,
+    DateTime? LastSkippedAt = null, string? LastSkipReason = null);
 
 // ── Prompt Builder ──
 public record PromptBuilderModelOption(string Provider, string ModelName, string DisplayName);

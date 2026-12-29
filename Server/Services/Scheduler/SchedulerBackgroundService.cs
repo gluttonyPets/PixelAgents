@@ -127,7 +127,6 @@ namespace Server.Services.Scheduler
                     claimed = await db.ProjectSchedules
                         .Where(s => s.Id == schedule.Id && s.NextRunAt == previousNextRunAt)
                         .ExecuteUpdateAsync(setters => setters
-                            .SetProperty(s => s.LastRunAt, now)
                             .SetProperty(s => s.NextRunAt, nextRun)
                             .SetProperty(s => s.UpdatedAt, now), ct);
                 }
@@ -153,6 +152,7 @@ namespace Server.Services.Scheduler
                     schedule.CronExpression, schedule.TimeZone,
                     previousNextRunAt, nextRun);
 
+                DateTime? runStartedAt = null;
                 try
                 {
                     // Decide UserInput: prompt queue takes priority when enabled
@@ -205,6 +205,7 @@ namespace Server.Services.Scheduler
                             _log.LogInformation(
                                 "Schedule {Id}: no prompt available for project {ProjectId}, requested a new planning via Telegram; skipping run",
                                 schedule.Id, schedule.ProjectId);
+                            await RecordSkipAsync(db, schedule, EmptyQueueReason, ct);
                             continue;
                         }
 
@@ -231,6 +232,15 @@ namespace Server.Services.Scheduler
                         var effectiveVariables = Server.Services.Ai.ExecutionVariables.Merge(
                             Server.Services.Ai.ExecutionVariables.Parse(schedule.VariablesJson),
                             Server.Services.Ai.ExecutionVariables.Parse(consumedPrompt?.VariablesJson));
+
+                        // LastRunAt solo cuenta ejecuciones lanzadas. Se escribe antes de
+                        // esperar al pipeline, que puede tardar minutos; si falla sin crear
+                        // la ejecucion, el catch general lo deshace.
+                        var startedAt = DateTime.UtcNow;
+                        await db.ProjectSchedules
+                            .Where(s => s.Id == schedule.Id)
+                            .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastRunAt, startedAt), linkedCts.Token);
+                        runStartedAt = startedAt;
 
                         await executor.ExecuteAsync(
                             schedule.ProjectId, effectiveInput, execDb, dbName, linkedCts.Token, schedule.UseHistory,
@@ -310,8 +320,41 @@ namespace Server.Services.Scheduler
                     _log.LogError(ex, "Failed to execute schedule {Id} for project {ProjectId}",
                         schedule.Id, schedule.ProjectId);
                     // NextRunAt was already advanced above, so we don't get stuck.
+                    try
+                    {
+                        // Si la ejecucion llego a crearse, el error ya se ve en el historial.
+                        var created = runStartedAt is { } started
+                            && await db.ProjectExecutions.AnyAsync(
+                                e => e.ProjectId == schedule.ProjectId && e.CreatedAt >= started, CancellationToken.None);
+                        if (!created)
+                            await RecordSkipAsync(db, schedule, $"No se pudo iniciar: {ex.Message}", CancellationToken.None);
+                    }
+                    catch (Exception saveEx)
+                    {
+                        _log.LogError(saveEx, "Failed to record skipped run for schedule {Id}", schedule.Id);
+                    }
                 }
             }
+        }
+
+        private const string EmptyQueueReason =
+            "No quedaban prompts en la cola del planificador. Anade prompts o responde a la peticion de Telegram.";
+
+        /// <summary>
+        /// Deja constancia de que tocaba ejecutar y no se creo ninguna ejecucion. LastRunAt vuelve
+        /// a su valor anterior por si ya se habia adelantado.
+        /// </summary>
+        private static Task RecordSkipAsync(
+            UserDbContext db, ProjectSchedule schedule, string reason, CancellationToken ct)
+        {
+            var skippedAt = DateTime.UtcNow;
+            var previousLastRunAt = schedule.LastRunAt;
+            return db.ProjectSchedules
+                .Where(s => s.Id == schedule.Id)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(s => s.LastRunAt, previousLastRunAt)
+                    .SetProperty(s => s.LastSkippedAt, skippedAt)
+                    .SetProperty(s => s.LastSkipReason, reason), ct);
         }
 
         /// <summary>
@@ -414,8 +457,9 @@ namespace Server.Services.Scheduler
         /// execute, notify the project's Telegram chat and open an "awaiting_planning"
         /// correlation so the user can describe a new planning from the chat. Returns true when
         /// the request was sent (or one is already pending), meaning the run should be skipped.
+        /// A pending request is sent again on every skipped run, so the pipeline never stops in silence.
         /// </summary>
-        private async Task<bool> TryRequestPlanningAsync(
+        public async Task<bool> TryRequestPlanningAsync(
             UserDbContext db, ProjectSchedule schedule, string dbName, CancellationToken ct)
         {
             var project = await db.Projects
@@ -437,12 +481,17 @@ namespace Server.Services.Scheduler
 
             // Avoid stacking multiple planning requests for the same project: if one is still
             // pending, treat it as handled so we don't run an empty pipeline in the meantime.
-            var alreadyAsking = await coreDb.TelegramCorrelations
-                .AnyAsync(c => !c.IsResolved
+            var pending = await coreDb.TelegramCorrelations
+                .Where(c => !c.IsResolved
                     && c.State == "awaiting_planning"
-                    && c.ProjectId == schedule.ProjectId, ct);
-            if (alreadyAsking)
+                    && c.ProjectId == schedule.ProjectId)
+                .OrderBy(c => c.CreatedAt)
+                .FirstOrDefaultAsync(ct);
+            if (pending is not null)
+            {
+                await RemindPlanningAsync(coreDb, telegram, config, pending, project.Name, ct);
                 return true;
+            }
 
             var correlation = new TelegramCorrelation
             {
@@ -483,6 +532,42 @@ namespace Server.Services.Scheduler
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Repite la peticion de planificacion que sigue sin respuesta. Es la misma correlacion:
+        /// se puede citar tanto el recordatorio como cualquiera de los mensajes anteriores.
+        /// </summary>
+        private async Task RemindPlanningAsync(
+            CoreDbContext coreDb, TelegramService telegram, TelegramConfig config,
+            TelegramCorrelation pending, string projectName, CancellationToken ct)
+        {
+            try
+            {
+                var messageId = await telegram.SendTextMessageAsync(config,
+                    $"📭 [#{pending.Token}] Hoy tocaba ejecutar \"{projectName}\" y se ha saltado: " +
+                    "siguen sin quedar temáticas planificadas.\n\n" +
+                    "Responde a este mensaje (citándolo) con la temática de las próximas ejecuciones, " +
+                    "o con varios prompts, uno por línea.");
+                if (messageId is null) return;
+
+                if (pending.ChatId != config.ChatId)
+                {
+                    // El proyecto cambio de chat: los mensajes del anterior ya no valen.
+                    pending.ChatId = config.ChatId;
+                    pending.PreviousPartIds = null;
+                }
+                else if (pending.BotMessageId is { } previousId)
+                {
+                    pending.AddPreviousPart(previousId);
+                }
+                pending.BotMessageId = messageId;
+                await coreDb.SaveChangesAsync(ct);
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "Failed to remind pending planning for project {ProjectId}", pending.ProjectId);
+            }
         }
 
         public static DateTime? ComputeNextRun(string cronExpression, string timeZone, DateTime utcNow)

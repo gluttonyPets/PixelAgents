@@ -309,6 +309,7 @@ namespace Server.Data
                 e.Property(x => x.UseHistory).HasDefaultValue(true);
                 e.Property(x => x.UsePromptQueue).HasDefaultValue(false);
                 e.Property(x => x.AutoPlanTopics).HasDefaultValue(false);
+                e.Property(x => x.LastSkipReason).HasColumnType("text");
 
                 e.HasOne(x => x.Project)
                     .WithMany()
