@@ -41,6 +41,13 @@ Necesita un módulo de Inicio y alguno más, y no puede tener módulos que esper
 (Interaction, Checkpoint), ser el propio pipeline ni contenerlo como sub-proyecto. Conviene
 que termine en un módulo de texto: es el único que recibe el contrato.
 
+## Proponer según lo que ha funcionado
+
+Añade al motor el módulo [Estadísticas](ESTADISTICAS_BUFFER.md) y conéctalo al de Texto que
+propone los temas: recibe lo publicado en los últimos 30 días, de lo más visto a lo menos visto
+y con su tema. Asigna en Ajustes > Redes sociales **del motor** la misma cuenta que usa el
+pipeline principal.
+
 ## Si falla
 
 El error queda en el panel y no se vuelve a pedir solo hasta pasadas 6 h
