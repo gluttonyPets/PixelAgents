@@ -167,15 +167,17 @@ public record AiModuleResponse(
 public record ModuleUsageResponse(int ProjectCount, List<string> ProjectNames);
 // Demostracion de una voz de texto a voz con los valores del formulario.
 public record VoicePreviewRequest(Guid? ApiKeyId, string ModelName, string? Voice, double? Speed, string? VoiceInstructions);
-// Voz elegible de ElevenLabs. Group: "account" (de la cuenta) o "library"
-// (biblioteca publica; OwnerId hace falta para anadirla a la cuenta al usarla).
+// Voz elegible de ElevenLabs. Group: "premade" (predeterminadas de ElevenLabs), "account"
+// (las demas de la cuenta) o "library" (biblioteca publica; OwnerId hace falta para
+// anadirla a la cuenta al usarla).
 // PreviewModel: modelo con el que se grabo la muestra, si ElevenLabs lo dice.
 // Vista previa real de subtitulos: tira PNG (data URI) con un fotograma por palabra.
 public record SubtitlePreviewResponse(int Frames, int Width, int Height, string Image);
 public record VoiceOptionResponse(string Id, string Label, string Group, string? PreviewUrl, string? OwnerId,
-    string? PreviewModel = null)
+    string? PreviewModel = null, bool NeedsPaidPlan = false)
 {
     public bool IsLibrary => Group == "library";
+    public bool IsPremade => Group == "premade";
 }
 // Valor de un filtro de la biblioteca de ElevenLabs (acento o uso) y cuantas voces lo tienen.
 public record VoiceFacetResponse(string Value, int Count);

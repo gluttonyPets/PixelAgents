@@ -8285,6 +8285,8 @@ td.cell-actions .icon-btn { margin-left: 0.15rem; }
     max-width: 100%;
 }
 .voice-preview-error { color: var(--danger); }
+.voice-plan { display: flex; align-items: baseline; gap: 0.5rem; margin: 0.35rem 0; }
+.voice-plan .badge { flex-shrink: 0; }
 .voice-sample-model,
 .voice-sample-note { display: block; margin: -0.35rem 0 0.75rem; }
 .voice-sample-model {

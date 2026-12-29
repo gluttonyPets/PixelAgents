@@ -837,6 +837,13 @@ cabecera `xi-api-key`, salida mp3). La peticion la arma `ElevenLabsSpeech`:
   elegir uno se vuelve a preguntar a ElevenLabs con ese valor exacto. Los nombres
   en castellano estan en `ElevenLabsVoiceConfig`; un valor sin traduccion se
   muestra tal cual.
+- **Gratis o de pago.** El selector separa las voces que valen con el plan gratuito
+  de ElevenLabs de las que no (`VoiceOptionResponse.NeedsPaidPlan`). Son de pago
+  toda la biblioteca (por la API no entra en el plan gratuito, aunque la voz traiga
+  `free_users_allowed`: eso solo vale en su web), sus copias en la cuenta y las
+  clonadas. Son gratis las creadas con Voice Design y las predeterminadas, que
+  ElevenLabs **retira el 31/12/2026**. Una voz con `rate` mayor que 1 lleva
+  "x2 creditos" en su etiqueta.
 - **Voces de la biblioteca.** La API no locuta con una voz que no este en la
   cuenta, asi que al elegir una se guarda tambien su dueno (`voiceOwner`). Si
   ElevenLabs responde `voice_not_found`, el proveedor busca primero si ya esta

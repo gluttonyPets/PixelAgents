@@ -1067,7 +1067,8 @@ app.MapGet("/api/elevenlabs/voices", async (
     {
         var account = await ElevenLabsProvider.ListVoicesAsync(key.EncryptedKey, ct);
         var result = account
-            .Select(v => new VoiceOptionResponse(v.Id, v.Label, "account", v.PreviewUrl, null))
+            .Select(v => new VoiceOptionResponse(v.Id, v.Label, v.IsPremade ? "premade" : "account", v.PreviewUrl, null,
+                NeedsPaidPlan: v.NeedsPaidPlan))
             .ToList();
 
         var accents = new List<VoiceFacetResponse>();
@@ -1106,7 +1107,7 @@ app.MapGet("/api/elevenlabs/voices", async (
             var own = account.Select(v => v.Id).ToHashSet();
             result.AddRange(library
                 .Where(v => !own.Contains(v.Id))
-                .Select(v => new VoiceOptionResponse(v.Id, v.Label, "library", v.PreviewUrl, v.OwnerId, v.PreviewModel)));
+                .Select(v => new VoiceOptionResponse(v.Id, v.Label, "library", v.PreviewUrl, v.OwnerId, v.PreviewModel, v.NeedsPaidPlan)));
         }
 
         return Results.Ok(new VoiceListResponse(result, accents, useCases));

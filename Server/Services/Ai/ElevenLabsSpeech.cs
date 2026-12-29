@@ -238,8 +238,11 @@ public static class ElevenLabsSpeech
     /// guarda el de la biblioteca.
     /// </param>
     /// <param name="PreviewModel">Modelo con el que se grabo la muestra, si ElevenLabs lo dice.</param>
+    /// <param name="NeedsPaidPlan">Con el plan gratuito, la API no locuta con esta voz.</param>
+    /// <param name="IsPremade">Predeterminada de ElevenLabs: las retira todas el 31/12/2026.</param>
     public record Voice(string Id, string Label, string? PreviewUrl, string? OwnerId = null,
-        string? Accent = null, string? UseCase = null, string? OriginalVoiceId = null, string? PreviewModel = null);
+        string? Accent = null, string? UseCase = null, string? OriginalVoiceId = null, string? PreviewModel = null,
+        bool NeedsPaidPlan = false, bool IsPremade = false);
 
     /// <summary>
     /// Voces de la cuenta (respuesta de <c>GET /v2/voices</c>), con una etiqueta
@@ -269,15 +272,27 @@ public static class ElevenLabsSpeech
                 foreach (var key in new[] { "gender", "accent", "language" })
                     if (Str(labels, key) is { } label) details.Add(label);
             }
-            if (Str(v, "category") is "cloned" or "professional")
+            var category = Str(v, "category");
+            if (category is "cloned" or "professional")
                 details.Add("clonada");
 
-            var original = v.TryGetProperty("sharing", out var sharing) && sharing.ValueKind == JsonValueKind.Object
-                ? Str(sharing, "original_voice_id")
-                : null;
+            string? original = null;
+            var fromLibrary = false;
+            if (v.TryGetProperty("sharing", out var sharing) && sharing.ValueKind == JsonValueKind.Object)
+            {
+                original = Str(sharing, "original_voice_id");
+                if (original == id) original = null;
+                fromLibrary = original is not null || Str(sharing, "status") is "copied" or "copied_disabled";
+                // El multiplicador es para quien usa la voz de otro.
+                if (fromLibrary) AddCreditRate(sharing, details);
+            }
 
+            // Sin plan de pago solo valen las predeterminadas y las creadas con Voice
+            // Design: ni la biblioteca (por la API) ni las clonadas entran en el gratuito.
             voices.Add(new Voice(id, Label(Str(v, "name") ?? id, details), Str(v, "preview_url"),
-                OriginalVoiceId: original != id ? original : null));
+                OriginalVoiceId: original,
+                NeedsPaidPlan: fromLibrary || category is "cloned" or "professional" or "famous" or "high_quality",
+                IsPremade: !fromLibrary && category == "premade"));
         }
 
         return voices;
@@ -285,7 +300,9 @@ public static class ElevenLabsSpeech
 
     /// <summary>
     /// Voces de la biblioteca (respuesta de <c>GET /v1/shared-voices</c>). Llevan
-    /// el dueno publico, que hace falta para anadirlas a la cuenta.
+    /// el dueno publico, que hace falta para anadirlas a la cuenta. Todas necesitan
+    /// plan de pago: <c>free_users_allowed</c> solo vale para la web de ElevenLabs, la
+    /// API no da la biblioteca al plan gratuito.
     /// </summary>
     /// <param name="language">
     /// Idioma buscado. La muestra general de una voz puede estar en otro idioma;
@@ -308,11 +325,12 @@ public static class ElevenLabsSpeech
             var details = new List<string>();
             foreach (var key in new[] { "gender", "age", "accent", "descriptive" })
                 if (Str(v, key) is { } value) details.Add(value);
+            AddCreditRate(v, details);
 
             var verified = VerifiedPreview(v, language);
             voices.Add(new Voice(id, Label(Str(v, "name") ?? id, details),
                 verified?.PreviewUrl ?? Str(v, "preview_url"), owner, Str(v, "accent"), Str(v, "use_case"),
-                PreviewModel: verified?.Model));
+                PreviewModel: verified?.Model, NeedsPaidPlan: true));
         }
 
         return voices;
@@ -339,6 +357,13 @@ public static class ElevenLabsSpeech
         var best = matches.FirstOrDefault(l => string.Equals(Str(l, "accent"), accent, StringComparison.OrdinalIgnoreCase));
         if (best.ValueKind == JsonValueKind.Undefined) best = matches[0];
         return (Str(best, "preview_url")!, Str(best, "model_id"));
+    }
+
+    /// <summary>Algunas voces gastan mas creditos de lo normal: lo fija su dueno.</summary>
+    private static void AddCreditRate(JsonElement e, List<string> details)
+    {
+        if (e.TryGetProperty("rate", out var rate) && rate.ValueKind == JsonValueKind.Number && rate.GetDouble() is > 1 and var times)
+            details.Add($"x{times.ToString("0.##", CultureInfo.InvariantCulture)} creditos");
     }
 
     private static string Label(string name, List<string> details) =>

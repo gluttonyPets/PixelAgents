@@ -128,6 +128,41 @@ public class ElevenLabsSpeechTests
         Assert.Equal("Mi voz · clonada", voices[1].Label);
     }
 
+    [Theory]
+    [InlineData("""{ "category": "premade" }""", false, true)]
+    [InlineData("""{ "category": "generated", "sharing": null }""", false, false)]
+    [InlineData("""{ "category": "cloned" }""", true, false)]
+    [InlineData("""{ "category": "professional" }""", true, false)]
+    // Copiada de la biblioteca: es de pago aunque su categoria sea de las gratuitas.
+    [InlineData("""{ "category": "generated", "sharing": { "status": "copied" } }""", true, false)]
+    [InlineData("""{ "category": "premade", "sharing": { "status": "copied", "original_voice_id": "otra" } }""", true, false)]
+    public void SeSabeQueVocesDeLaCuentaNecesitanPlanDePago(string voice, bool paid, bool premade)
+    {
+        var json = $$"""{ "voices": [ { "voice_id": "v1", "name": "Voz", {{voice.Trim()[1..]}} ] }""";
+
+        var parsed = Assert.Single(ElevenLabsSpeech.ParseVoices(json, out _));
+
+        Assert.Equal(paid, parsed.NeedsPaidPlan);
+        Assert.Equal(premade, parsed.IsPremade);
+    }
+
+    [Fact]
+    public void LaBibliotecaEsDePago_YAvisaSiGastaMasCreditos()
+    {
+        // free_users_allowed solo vale en la web de ElevenLabs, no en la API.
+        const string json = """
+            { "voices": [
+                { "voice_id": "a", "public_owner_id": "o", "name": "Normal", "free_users_allowed": true, "rate": 1 },
+                { "voice_id": "b", "public_owner_id": "o", "name": "Cara", "free_users_allowed": false, "rate": 2.5 }
+            ] }
+            """;
+
+        var voices = ElevenLabsSpeech.ParseSharedVoices(json);
+
+        Assert.All(voices, v => Assert.True(v.NeedsPaidPlan));
+        Assert.Equal(["Normal", "Cara · x2.5 creditos"], voices.Select(v => v.Label));
+    }
+
     [Fact]
     public void LasVocesDeLaBibliotecaLlevanSuDueno()
     {
