@@ -8,16 +8,14 @@ namespace Server.Services.Ai.Handlers;
 
 /// <summary>
 /// Rendimiento de lo publicado en los ultimos 30 dias, leido de Buffer en el momento de
-/// ejecutar (ver docs/ESTADISTICAS_BUFFER.md). Es una fuente de datos: no necesita entradas y
-/// emite el informe por "output_text".
+/// ejecutar (ver docs/ESTADISTICAS_BUFFER.md). Las cuentas son siempre las asignadas en los
+/// ajustes del pipeline. Es una fuente de datos: no necesita entradas y emite el informe por
+/// "output_text".
 /// </summary>
 public class SocialStatsModuleHandler : IModuleHandler
 {
     public const string Type = "SocialStats";
     public const string OutputPort = "output_text";
-
-    /// <summary>Clave de config con el id de la cuenta. Vacia = las del pipeline.</summary>
-    public const string ConnectionConfigKey = "connectionId";
 
     /// <summary>El plan gratuito de Buffer no deja consultar mas de 31 dias.</summary>
     private const int Days = 30;
@@ -43,12 +41,13 @@ public class SocialStatsModuleHandler : IModuleHandler
 
         var connections = await ResolveConnectionsAsync(db, ctx);
         if (connections.Count == 0)
-            return ModuleResult.Failed(string.IsNullOrWhiteSpace(ctx.GetConfig(ConnectionConfigKey))
-                ? "Este pipeline no tiene ninguna red social asignada. Elige una cuenta en el modulo de estadisticas."
-                : "La cuenta elegida en el modulo de estadisticas ya no existe. Elige otra.");
+            return ModuleResult.Failed(
+                "Este pipeline no tiene ninguna red social asignada. Asignala en Ajustes del pipeline > Redes sociales.");
 
         var topics = await LoadTopicsAsync(db, ct);
         var reports = new List<string>();
+        var errors = new List<string>();
+        var unread = new List<string>();
         var postCount = 0;
         foreach (var connection in connections)
         {
@@ -60,8 +59,12 @@ public class SocialStatsModuleHandler : IModuleHandler
             }
             catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
             {
-                return ModuleResult.Failed(
-                    $"No se pudieron leer las estadisticas de {title}: {ex.Message} (Buffer solo las da con la API key personal de la cuenta).");
+                // Una cuenta que falla no impide usar los datos de las demas.
+                var error = $"No se pudieron leer las estadisticas de {connection.Platform} con la cuenta \"{connection.Name}\": {Explain(ex.Message)}";
+                await ctx.LogWarningAsync(error);
+                errors.Add(error);
+                unread.Add(connection.Name);
+                continue;
             }
 
             await ctx.LogInfoAsync($"Estadisticas de {title}: {stats.Posts.Count} publicaciones en {Days} dias.");
@@ -69,22 +72,35 @@ public class SocialStatsModuleHandler : IModuleHandler
             reports.Add(SocialStatsReport.Format(title, stats, topics));
         }
 
+        if (reports.Count == 0)
+            return ModuleResult.Failed(string.Join(" ", errors));
+
         return ModuleResult.Completed(new StepOutput
         {
             Type = "text",
             Title = "Estadisticas de redes sociales",
             Content = string.Join("\n\n", reports),
-            Summary = $"{postCount} publicaciones de los ultimos {Days} dias",
+            Summary = $"{postCount} publicaciones de los ultimos {Days} dias"
+                + (unread.Count == 0 ? "" : $" (sin datos de: {string.Join(", ", unread)})"),
         });
     }
 
+    /// <summary>
+    /// Una clave que publica puede no tener el permiso de estadisticas, que Buffer no anade a
+    /// las ya creadas: se explica como arreglarlo en vez de mostrar solo su error.
+    /// </summary>
+    private static string Explain(string error) =>
+        error.Contains("insights:read", StringComparison.OrdinalIgnoreCase)
+            ? "su clave de Buffer no tiene el permiso insights:read. Crea en Buffer una clave que lo incluya y ponla en Configuracion > Redes sociales."
+            : error;
+
     private static async Task<List<SocialConnection>> ResolveConnectionsAsync(UserDbContext db, ModuleExecutionContext ctx)
     {
-        var configured = ctx.GetConfig(ConnectionConfigKey);
-        List<Guid?> ids = string.IsNullOrWhiteSpace(configured)
-            ? [ctx.Project.InstagramConnectionId, ctx.Project.TikTokConnectionId,
-               ctx.Project.PinterestConnectionId, ctx.Project.ThreadsConnectionId]
-            : [Guid.TryParse(configured, out var id) ? id : null];
+        List<Guid?> ids =
+        [
+            ctx.Project.InstagramConnectionId, ctx.Project.TikTokConnectionId,
+            ctx.Project.PinterestConnectionId, ctx.Project.ThreadsConnectionId,
+        ];
 
         return await db.SocialConnections.AsNoTracking()
             .Where(c => ids.Contains(c.Id))

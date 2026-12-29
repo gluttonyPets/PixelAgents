@@ -6,10 +6,13 @@ módulo de Texto. No necesita entradas.
 
 ## Uso
 
-- Se añade desde "+ Módulo > Búsqueda y Análisis". En el inspector se elige la **cuenta**: por
-  defecto, las redes asignadas al pipeline; o una cuenta concreta de "Redes sociales".
-- Caso típico: en el pipeline que hace de [motor de temáticas](MOTOR_TEMATICAS.md), elegir la
-  cuenta del pipeline al que alimenta y conectar el módulo al de Texto que propone los temas.
+- Se añade desde "+ Módulo > Búsqueda y Análisis". No tiene ajustes propios: lee las **cuentas
+  asignadas en Ajustes del pipeline > Redes sociales**.
+- Caso típico: en el pipeline que hace de [motor de temáticas](MOTOR_TEMATICAS.md), asignar en
+  sus ajustes la misma cuenta que usa el pipeline al que alimenta y conectar el módulo al de
+  Texto que propone los temas.
+- Si falla una de las cuentas, el informe sale con las demás y queda un aviso en el log. Solo
+  falla el módulo si no se pudo leer ninguna.
 
 ## Qué emite
 
@@ -30,7 +33,9 @@ Por cuenta, los totales y una fila por publicación, de la más vista a la menos
 
 ## Limitaciones de la API de Buffer
 
-- **Solo con la API key personal** de la cuenta. Un token OAuth de una app no puede leer métricas.
+- **Solo con la API key personal** de la cuenta, y con el permiso `insights:read`. Una clave que
+  publica bien puede no tenerlo: Buffer no añade permisos a las claves ya creadas, hay que crear
+  otra. Un token OAuth de una app no puede leer métricas.
 - **No hay estadísticas de seguidores** por canal, solo `follows` en posts del feed de Instagram.
 - **Ventana:** en el plan Free, los últimos 31 días; en los de pago, 365 días por consulta.
 - **Actualización:** una vez al día. Un post nuevo tarda unas 24 h en tener datos y se deja de
