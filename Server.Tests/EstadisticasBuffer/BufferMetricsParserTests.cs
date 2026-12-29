@@ -99,4 +99,22 @@ public class BufferMetricsParserTests
         Assert.Contains("startDateTime: \"2026-11-15T08:30:00Z\"", q);
         Assert.Contains("endDateTime: \"2026-12-15T08:30:00Z\"", q);
     }
+
+    [Theory]
+    [InlineData("""{"id":"a","video":{"durationMs":21500}}""", 21.5)]
+    [InlineData("""{"id":"a","video":{"durationMs":21}}""", 21.0)]
+    [InlineData("""{"id":"a"}""", null)]
+    public void ParsePostsPage_LeeFechaRealYDuracionDelVideo(string asset, double? seconds)
+    {
+        var json = """
+        {"errors":[{"message":"un asset sin procesar"}],"data":{"posts":{"edges":[{"node":{"id":"p1","text":"x",
+            "sentAt":"2026-12-10T10:05:00Z","dueAt":"2026-12-10T10:00:00Z","assets":[ASSET],"metrics":[]}}]}}}
+        """.Replace("ASSET", asset);
+
+        BufferMetricsParser.ThrowOnErrors(json); // Error parcial: hay datos, no se tira la respuesta.
+        var post = Assert.Single(BufferMetricsParser.ParsePostsPage(json).Posts);
+
+        Assert.Equal(seconds, post.VideoSeconds);
+        Assert.Equal(5, post.SentAt!.Value.Minute);
+    }
 }

@@ -719,6 +719,7 @@ window.pipelineEditor = {
             Scene: 'bi-layers', StaticText: 'bi-fonts', Start: 'bi-play-circle',
             SubProject: 'bi-diagram-2', Conditional: 'bi-signpost-split',
             SearchConsole: 'bi-graph-up',
+            SocialStats: 'bi-bar-chart-line',
             AmazonSeller: 'bi-amazon',
             Shopify: 'bi-bag'
         };

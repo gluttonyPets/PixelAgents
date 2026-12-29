@@ -385,6 +385,7 @@ public class ExecutionGraph
             "Scene" => ("output_scene", "scene"),
             "StaticText" => ("output_text", "text"),
             Handlers.SearchConsoleModuleHandler.Type => ("output_text", "text"),
+            Handlers.SocialStatsModuleHandler.Type => (Handlers.SocialStatsModuleHandler.OutputPort, "text"),
             Handlers.AmazonSellerModuleHandler.Type => (Handlers.AmazonSellerModuleHandler.OutputPort, "text"),
             Handlers.ShopifyModuleHandler.Type => (Handlers.ShopifyModuleHandler.OutputPort, "text"),
             "FileUpload" => ("output_file", "any"),

@@ -1096,6 +1096,7 @@ td.cell-muted {
 .module-group[data-type="Orchestrator"],
 .module-group[data-type="Coordinator"]   { --tone: #a78bfa; }
 .module-group[data-type="SearchConsole"] { --tone: #4285f4; }
+.module-group[data-type="SocialStats"] { --tone: #ec407a; }
 .module-group[data-type="AmazonSeller"] { --tone: #ff9900; }
 .module-group[data-type="Shopify"]       { --tone: #95bf47; }
 .module-group-header {

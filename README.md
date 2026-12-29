@@ -502,6 +502,7 @@ Handlers actuales:
   en el inspector (config `provider`) y el nodo del grafo muestra su logotipo.
 - `SearchConsole`: descarga datos de Search Analytics de Google Search Console
   (clics, impresiones, CTR y posicion) con los parametros del modulo.
+- `SocialStats`: rendimiento en Buffer de lo publicado en los ultimos 30 dias.
 - `AmazonSeller`: consulta o actualiza una cuenta de vendedor de Amazon con la
   Selling Partner API. La operacion es el "modelo" del modulo: pedidos,
   inventario FBA, catalogo, ofertas y Buy Box, listings, tarifas, finanzas,
@@ -1011,8 +1012,8 @@ debes configurar la variable `PUBLIC_IP` con tu IP pública o dominio accesible
 desde internet. Ver `docs/BUFFER_SETUP.md` para instrucciones detalladas.
 
 `BufferMetricsService` (`Server/Services/Instagram/BufferMetricsService.cs`) lee
-las metricas de los posts publicados en un canal. Todavia no lo usa ninguna pantalla
-ni modulo: es la base del futuro modulo de estadisticas. Ver `docs/ESTADISTICAS_BUFFER.md`.
+el rendimiento de lo publicado en un canal para el modulo Estadisticas
+(`SocialStats`), solo al ejecutar el pipeline. Ver `docs/ESTADISTICAS_BUFFER.md`.
 
 ### WhatsApp
 

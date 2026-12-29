@@ -84,7 +84,8 @@ namespace Server.Services.Instagram
             $"filter: {{ status: [sent], channelIds: [{Str(channelId)}] }}, " +
             "sort: [{ field: dueAt, direction: desc }] " +
             "}) { pageInfo { endCursor hasNextPage } " +
-            "edges { node { id text dueAt metricsUpdatedAt metrics { type name value unit } } } } }";
+            "edges { node { id text sentAt dueAt metricsUpdatedAt metrics { type name value unit } " +
+            "assets { ... on VideoAsset { video { durationMs } } } } } } }";
 
         private static string Iso(DateTime d) =>
             d.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
@@ -133,6 +134,11 @@ namespace Server.Services.Instagram
                 || errors.ValueKind != JsonValueKind.Array || errors.GetArrayLength() == 0)
                 return;
 
+            // Un fallo en un campo suelto (p. ej. un video sin procesar) no tira la respuesta entera.
+            if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
+                && data.EnumerateObject().Any(p => p.Value.ValueKind == JsonValueKind.Object))
+                return;
+
             var messages = errors.EnumerateArray()
                 .Select(e => e.TryGetProperty("message", out var m) ? m.GetString() : null)
                 .Where(m => !string.IsNullOrWhiteSpace(m));
@@ -172,9 +178,10 @@ namespace Server.Services.Instagram
                     posts.Add(new BufferPostStats(
                         GetString(node, "id") ?? "",
                         GetString(node, "text") ?? "",
-                        ParseDate(node, "dueAt"),
+                        ParseDate(node, "sentAt") ?? ParseDate(node, "dueAt"),
                         ParseMetrics(node),
-                        ParseDate(node, "metricsUpdatedAt")));
+                        ParseDate(node, "metricsUpdatedAt"),
+                        ParseVideoSeconds(node)));
                 }
             }
 
@@ -186,6 +193,22 @@ namespace Server.Services.Instagram
                 endCursor = GetString(info, "endCursor");
             }
             return new BufferPostsPage(posts, hasNext, endCursor);
+        }
+
+        /// <summary>
+        /// Duracion del primer video del post. El campo se llama durationMs pero su documentacion
+        /// dice "in seconds": por debajo de 1000 no puede ser un video en milisegundos.
+        /// </summary>
+        private static double? ParseVideoSeconds(JsonElement node)
+        {
+            if (!node.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array) return null;
+            foreach (var asset in assets.EnumerateArray())
+            {
+                if (TryPath(asset, out var d, "video", "durationMs") && d.ValueKind == JsonValueKind.Number
+                    && d.GetDouble() is > 0 and var duration)
+                    return duration >= 1000 ? duration / 1000 : duration;
+            }
+            return null;
         }
 
         private static List<BufferMetric> ParseMetrics(JsonElement owner)
@@ -229,7 +252,7 @@ namespace Server.Services.Instagram
     public record BufferMetric(string Type, string? Name, double Value, string Unit);
 
     public record BufferPostStats(string Id, string Text, DateTime? SentAt,
-        List<BufferMetric> Metrics, DateTime? MetricsUpdatedAt);
+        List<BufferMetric> Metrics, DateTime? MetricsUpdatedAt, double? VideoSeconds = null);
 
     public record BufferPostsPage(List<BufferPostStats> Posts, bool HasNextPage, string? EndCursor);
 

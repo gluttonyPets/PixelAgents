@@ -89,6 +89,7 @@ public static class PipelineExporter
         ["Publish"] = "Publica el contenido en una red social",
         ["ShopifyBlog"] = "Publica un articulo de blog en Shopify",
         ["SearchConsole"] = "Descarga datos de Google Search Console (clics, impresiones, CTR, posicion)",
+        ["SocialStats"] = "Lee de Buffer el rendimiento de lo publicado en los ultimos 30 dias",
         ["AmazonSeller"] = "Consulta o actualiza la cuenta de Amazon Seller (pedidos, inventario, catalogo, precios, finanzas, informes, listings, resenas)",
         ["Shopify"] = "Ejecuta en orden las acciones de Shopify que recibe en JSON (productos, pedidos, clientes, inventario, ventas, descuentos, blog)",
         ["SubProject"] = "Ejecuta otro proyecto entero como si fuera un modulo",

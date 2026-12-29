@@ -44,7 +44,7 @@ public class ModuleNode
         // Source modules: their handlers produce output without consuming
         // upstream data, so they must auto-start even without inputs wired.
         "Start" or "StaticText" or "FileUpload" or FileDirectoryIndex.ModuleType
-            or Handlers.SearchConsoleModuleHandler.Type => true,
+            or Handlers.SearchConsoleModuleHandler.Type or Handlers.SocialStatsModuleHandler.Type => true,
         // Scene can be a pure source when it has no template-variable ports wired.
         "Scene" => InputPorts.Count == 0,
         // Amazon Seller es una fuente de datos; si se le conecta una entrada (ASINs,

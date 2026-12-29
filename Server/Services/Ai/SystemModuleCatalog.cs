@@ -46,6 +46,11 @@ public static class SystemModuleCatalog
             "Publish",
             "publish"),
         new(
+            "Estadisticas",
+            "Lee de Buffer como han rendido las publicaciones de los ultimos 30 dias",
+            Handlers.SocialStatsModuleHandler.Type,
+            "social-stats"),
+        new(
             "Montaje de video",
             "Une los clips en un unico video con ffmpeg y, si llega la voz en off, la pone de pista y ajusta el video a su duracion",
             "VideoAssembly",

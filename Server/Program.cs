@@ -92,6 +92,7 @@ builder.Services.AddTransient<IModuleHandler, DesignModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, PublishModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, ShopifyBlogModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, SearchConsoleModuleHandler>();
+builder.Services.AddTransient<IModuleHandler, SocialStatsModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, AmazonSellerModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, ShopifyModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, SubProjectModuleHandler>();

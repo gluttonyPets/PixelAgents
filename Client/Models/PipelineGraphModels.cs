@@ -305,7 +305,8 @@ public static class ModulePortRegistry
                 break;
 
             case "SearchConsole":
-                // Fuente de datos: no necesita entrada, emite el informe de Search Analytics.
+            case "SocialStats":
+                // Fuentes de datos: no necesitan entrada, emiten su informe.
                 ports.Add(new("output_text", "Datos", PortDataType.Text, isInput: false));
                 break;
 
@@ -375,6 +376,7 @@ public static class ModulePortRegistry
         "Scene" => "bi-layers",
         "StaticText" => "bi-fonts",
         "SearchConsole" => "bi-graph-up",
+        "SocialStats" => "bi-bar-chart-line",
         AmazonSellerConfig.ModuleType => "bi-amazon",
         ShopifyStoreConfig.ModuleType => "bi-bag",
         "Start" => "bi-play-circle",
@@ -415,6 +417,7 @@ public static class ModulePortRegistry
         "Scene" => "#ff7043",
         "StaticText" => "#5c6bc0",
         "SearchConsole" => "#4285f4",
+        "SocialStats" => "#ec407a",
         AmazonSellerConfig.ModuleType => "#ff9900",
         ShopifyStoreConfig.ModuleType => "#95bf47",
         "Start" => "#43a047",

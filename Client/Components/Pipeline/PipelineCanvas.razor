@@ -753,6 +753,29 @@ Sin acentos ni mayusculas: la comparacion los ignora.</pre>
                         </div>
                     }
 
+                    @if (sel.ModuleType == "SocialStats")
+                    {
+                        <div class="inspector-section">
+                            <div class="inspector-section-title">Estadisticas</div>
+                            <p class="text-sm text-muted" style="margin-bottom:0.5rem;">
+                                <i class="bi bi-info-circle"></i>
+                                Lee de Buffer lo publicado en los ultimos 30 dias, del mas visto al menos
+                                visto, con su tema. Se consulta solo al ejecutar el pipeline.
+                            </p>
+                            <div class="inspector-field">
+                                <label>Cuenta</label>
+                                <select value="@GetModuleConfig(sel.Id, "connectionId", "")"
+                                        @onchange="@(e => SetModuleConfig(sel.Id, "connectionId", e.Value?.ToString() ?? ""))">
+                                    <option value="">Las redes de este pipeline</option>
+                                    @foreach (var c in SocialConnections)
+                                    {
+                                        <option value="@c.Id">@c.Name (@c.Platform)</option>
+                                    }
+                                </select>
+                            </div>
+                        </div>
+                    }
+
                     @if (sel.ModuleType == "Publish")
                     {
                         <div class="inspector-section">
@@ -1506,6 +1529,8 @@ Sin acentos ni mayusculas: la comparacion los ignora.</pre>
     // Proyectos que se pueden insertar como sub-proyecto (el padre filtra el actual).
     [Parameter] public List<ProjectResponse> AvailableProjects { get; set; } = [];
     [Parameter] public List<ModuleConnectionResponse> Connections { get; set; } = [];
+    /// <summary>Cuentas de Buffer del tenant, para elegir la del modulo de estadisticas.</summary>
+    [Parameter] public List<SocialConnectionResponse> SocialConnections { get; set; } = [];
     [Parameter] public List<RuleResponse> TenantRules { get; set; } = [];
     /// <summary>Excepciones de regla del tenant. Se pintan quitando la regla del panel
     /// del modulo, que es lo que de verdad recibe el modelo.</summary>
@@ -1722,7 +1747,7 @@ Sin acentos ni mayusculas: la comparacion los ignora.</pre>
     [
         new("ai", "bi-cpu", "IA y Texto", ["Text", "Interaction", "Orchestrator"]),
         new("media", "bi-brush", "Generacion", ["Image", "Video", "Audio", "Subtitles", "Design"]),
-        new("search", "bi-search", "Busqueda y Analisis", ["Transcription", "Embeddings", "SearchConsole", "AmazonSeller"]),
+        new("search", "bi-search", "Busqueda y Analisis", ["Transcription", "Embeddings", "SearchConsole", "SocialStats", "AmazonSeller"]),
         new("resources", "bi-paperclip", "Recursos", ["FileUpload", "StaticText", "FileDirectory"]),
         new("control", "bi-sliders", "Control y Salida", ["Scene", "Checkpoint", "Conditional", "Publish", "Shopify", "ShopifyBlog", "Coordinator"]),
     ];
