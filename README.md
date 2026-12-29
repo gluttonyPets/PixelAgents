@@ -849,6 +849,11 @@ de las variables con que correra cada una. Se llenan en lote con el generador o
 - `POST /api/projects/{projectId}/planned-prompts/{promptId}/execute`: lanza esa
   ejecucion ahora, sin esperar a la programacion.
 
+- `GET|PUT|DELETE /api/projects/{projectId}/theme-engine`: motor de tematicas, otro
+  pipeline que rellena la cola cuando se vacia ([docs/MOTOR_TEMATICAS.md](docs/MOTOR_TEMATICAS.md)).
+  `POST .../theme-engine/run` le pide tematicas ahora (en segundo plano) y
+  `GET .../theme-engine/preview?count&brief` devuelve la peticion y el formato exigido.
+
 ### Integraciones De Mensajeria Y Publicacion
 
 Las credenciales se definen una sola vez como **conexiones reutilizables** y

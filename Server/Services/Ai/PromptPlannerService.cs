@@ -508,7 +508,7 @@ Idea del usuario para esta ejecucion:
         /// bibliotecas del pipeline. Es la misma lista que ve el usuario en su
         /// desplegable, para que planificar a mano y planificar con IA elijan de lo mismo.
         /// </summary>
-        private static async Task<IReadOnlyDictionary<string, List<string>>> LoadFolderOptionsAsync(
+        public static async Task<IReadOnlyDictionary<string, List<string>>> LoadFolderOptionsAsync(
             UserDbContext db,
             Guid projectId,
             IReadOnlyList<ProjectVariable> variables,

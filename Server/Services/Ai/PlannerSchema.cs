@@ -132,13 +132,7 @@ La lista debe contener exactamente {ejecucionesPedidas}.";
         var json = ExtractJsonObject(raw);
         if (json is null) return [];
 
-        // Clave escrita por el modelo -> clave tal y como la declara el proyecto:
-        // si el modelo cambia mayusculas, el valor se guarda igualmente con el
-        // nombre canonico y la UI lo encuentra.
-        var declared = variables
-            .Where(v => ExecutionVariables.IsValidKey(v.Key))
-            .GroupBy(v => v.Key.Trim(), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First().Key.Trim(), StringComparer.OrdinalIgnoreCase);
+        var declared = DeclaredKeys(variables);
 
         try
         {
@@ -178,6 +172,63 @@ La lista debe contener exactamente {ejecucionesPedidas}.";
             return [];
         }
     }
+
+    /// <summary>
+    /// Lectura estricta, para respuestas que nadie revisa antes de entrar en la cola (motor de
+    /// tematicas): cada elemento necesita <c>tema</c> y <c>prompt</c>. Tambien vale la lista
+    /// suelta, sin el objeto que la envuelve. Lo que no cumple se anota en <paramref name="discarded"/>.
+    /// </summary>
+    public static List<PlannedPromptDraft> ParseStrict(
+        string raw, IReadOnlyList<ProjectVariable> variables,
+        IReadOnlyDictionary<string, List<string>>? folderOptions, List<string> discarded)
+    {
+        var declared = DeclaredKeys(variables);
+        var list = new List<PlannedPromptDraft>();
+        try
+        {
+            var text = StripFence(raw);
+            using var doc = JsonDocument.Parse(text.StartsWith('[') ? text : ExtractJsonObject(text) ?? "");
+            var root = doc.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty("prompts", out root)
+                || root.ValueKind != JsonValueKind.Array)
+            {
+                discarded.Add("La respuesta no trae la lista \"prompts\"");
+                return list;
+            }
+
+            var index = 0;
+            foreach (var item in root.EnumerateArray())
+            {
+                index++;
+                var isObject = item.ValueKind == JsonValueKind.Object;
+                var topic = isObject ? ReadTopic(item) : null;
+                var content = isObject && item.TryGetProperty("prompt", out var p) && p.ValueKind == JsonValueKind.String
+                    ? p.GetString()?.Trim()
+                    : null;
+
+                if (topic is null || string.IsNullOrEmpty(content))
+                {
+                    discarded.Add($"Elemento {index}: falta \"{(topic is null ? TopicKey : "prompt")}\"");
+                    continue;
+                }
+                list.Add(new PlannedPromptDraft(content, ReadVariables(item, declared, variables, folderOptions), topic));
+            }
+        }
+        catch (JsonException)
+        {
+            discarded.Add("La respuesta no es un JSON valido");
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// Clave escrita por el modelo -> clave tal y como la declara el proyecto: si el modelo
+    /// cambia mayusculas, el valor se guarda igualmente con el nombre canonico y la UI lo encuentra.
+    /// </summary>
+    private static Dictionary<string, string> DeclaredKeys(IReadOnlyList<ProjectVariable> variables) => variables
+        .Where(v => ExecutionVariables.IsValidKey(v.Key))
+        .GroupBy(v => v.Key.Trim(), StringComparer.OrdinalIgnoreCase)
+        .ToDictionary(g => g.Key, g => g.First().Key.Trim(), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Valores propuestos para una ejecucion, filtrados a las variables declaradas.
@@ -262,6 +313,16 @@ La lista debe contener exactamente {ejecucionesPedidas}.";
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;
 
+        var cleaned = StripFence(raw);
+        var start = cleaned.IndexOf('{');
+        var end = cleaned.LastIndexOf('}');
+        if (start < 0 || end <= start) return null;
+        return cleaned.Substring(start, end - start + 1);
+    }
+
+    /// <summary>Quita la valla markdown con la que algunos modelos envuelven el JSON.</summary>
+    private static string StripFence(string raw)
+    {
         var cleaned = raw.Trim();
         if (cleaned.StartsWith("```"))
         {
@@ -271,10 +332,6 @@ La lista debe contener exactamente {ejecucionesPedidas}.";
             if (fenceEnd >= 0) cleaned = cleaned[..fenceEnd];
             cleaned = cleaned.Trim();
         }
-
-        var start = cleaned.IndexOf('{');
-        var end = cleaned.LastIndexOf('}');
-        if (start < 0 || end <= start) return null;
-        return cleaned.Substring(start, end - start + 1);
+        return cleaned;
     }
 }

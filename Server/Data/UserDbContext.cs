@@ -40,6 +40,7 @@ namespace Server.Data
         public DbSet<ModelCatalogSnapshot> ModelCatalogSnapshots => Set<ModelCatalogSnapshot>();
         public DbSet<ModelCatalogChange> ModelCatalogChanges => Set<ModelCatalogChange>();
         public DbSet<ModelScanRun> ModelScanRuns => Set<ModelScanRun>();
+        public DbSet<ThemeEngine> ThemeEngines => Set<ThemeEngine>();
         public DbSet<ProjectTriggerState> ProjectTriggerStates => Set<ProjectTriggerState>();
         public DbSet<TriggerSeenItem> TriggerSeenItems => Set<TriggerSeenItem>();
 
@@ -318,6 +319,17 @@ namespace Server.Data
 
                 e.HasIndex(x => x.ProjectId);
                 e.HasIndex(x => new { x.IsEnabled, x.NextRunAt });
+            });
+
+            // ── ThemeEngine ──
+            modelBuilder.Entity<ThemeEngine>(e =>
+            {
+                e.HasKey(x => x.ProjectId);
+                e.Property(x => x.Brief).HasColumnType("text");
+                e.Property(x => x.LastError).HasColumnType("text");
+                e.Property(x => x.LastDiscarded).HasColumnType("text");
+                e.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+                e.HasOne<Project>().WithMany().HasForeignKey(x => x.EngineProjectId).OnDelete(DeleteBehavior.Cascade);
             });
 
             // ── PlannedPrompt ──

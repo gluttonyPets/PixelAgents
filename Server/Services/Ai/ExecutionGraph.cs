@@ -18,6 +18,9 @@ public class ExecutionGraph
     /// existen en memoria en la ejecucion original: el modulo de Inicio los emite y
     /// a partir de ahi quedan guardados como archivos de su paso.</summary>
     public IReadOnlyList<Handlers.ProducedFile> InputFiles { get; set; } = [];
+    /// <summary>Formato exigido al resultado del pipeline por quien lo ha lanzado (motor de
+    /// tematicas). Lo reciben los modulos de texto terminales.</summary>
+    public string? OutputContract { get; set; }
     /// <summary>Tenant-level mandatory rules joined into a single block, injected
     /// into every AI provider call. Es el bloque sin excepciones; lo que recibe
     /// cada modulo lo resuelve <see cref="ModuleRules.MandatoryRulesFor"/>.</summary>

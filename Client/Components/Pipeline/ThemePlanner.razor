@@ -1,0 +1,820 @@
+@using System.Globalization
+@inject ApiClient Api
+@implements IDisposable
+
+@* Planificador de tematicas: a la izquierda, de donde salen los temas (la IA, un pipeline
+   motor o el usuario); a la derecha, las ejecuciones que esperan en la cola. *@
+
+@if (_loading)
+{
+    <div class="tp-loading"><span class="spinner"></span> Cargando el planificador...</div>
+}
+else
+{
+<div class="tp">
+    <div class="tp-stats">
+        <div class="tp-stat">
+            <i class="bi bi-collection"></i>
+            <div><strong>@Pending.Count</strong><span>@(Pending.Count == 1 ? "tema en cola" : "temas en cola")</span></div>
+        </div>
+        <div class="tp-stat">
+            <i class="bi bi-alarm"></i>
+            <div><strong>@NextRunLabel</strong><span>próxima ejecución</span></div>
+        </div>
+        <div class="tp-stat @(QueueDrivesRuns && Pending.Count == 0 ? "is-warning" : "")">
+            <i class="bi bi-calendar-check"></i>
+            <div><strong>@CoverageLabel</strong><span>cola cubierta hasta</span></div>
+        </div>
+    </div>
+
+    @if (ScheduleWarning is { } warning)
+    {
+        <div class="tp-note is-warning"><i class="bi bi-exclamation-triangle"></i> @warning</div>
+    }
+    @if (_error is not null)
+    {
+        <div class="tp-note is-error" role="alert">
+            <i class="bi bi-x-octagon"></i> <span>@_error</span>
+            <button type="button" class="tp-icon-btn" title="Cerrar aviso" @onclick="() => _error = null"><i class="bi bi-x-lg"></i></button>
+        </div>
+    }
+
+    <div class="tp-columns @(Pending.Count > 0 ? "has-queue" : "")">
+        <section class="tp-source">
+            <h3 class="tp-title">Añadir temas</h3>
+            <div class="tp-tabs" role="tablist">
+                @SourceTab("ai", "bi-stars", "Con IA")
+                @SourceTab("engine", "bi-cpu", "Motor")
+                @SourceTab("manual", "bi-pencil", "A mano")
+            </div>
+
+            @if (_source == "ai")
+            {
+                <p class="tp-help">Di sobre qué quieres publicar y la IA elige los mejores temas, sin repetir los que ya has usado.</p>
+                <label class="tp-field">
+                    <span>¿Sobre qué?</span>
+                    <textarea rows="4" @bind="_instructions" placeholder="Ej.: Halloween: decoración, disfraces y recetas para familias"></textarea>
+                </label>
+                <div class="tp-field-row">
+                    <label class="tp-field is-count">
+                        <span>Temas</span>
+                        <input type="number" min="1" max="50" @bind="_count" />
+                    </label>
+                    <label class="tp-field">
+                        <span>Modelo</span>
+                        <select @bind="_modelName">
+                            @foreach (var m in _models)
+                            {
+                                <option value="@m.ModelName">@m.DisplayName</option>
+                            }
+                        </select>
+                    </label>
+                </div>
+                @if (Pending.Count > 0)
+                {
+                    <label class="tp-check">
+                        <input type="checkbox" @bind="_replace" />
+                        <span>Sustituir @(Pending.Count == 1 ? "el que hay" : $"los {Pending.Count} que hay") en cola</span>
+                    </label>
+                }
+                <button class="btn btn-primary tp-main-btn" disabled="@_generating" @onclick="GenerateAsync">
+                    @if (_generating)
+                    {
+                        <span class="spinner"></span> <text>Buscando temas...</text>
+                    }
+                    else
+                    {
+                        <i class="bi bi-stars"></i> <text>Buscar @(_count == 1 ? "1 tema" : $"{_count} temas")</text>
+                    }
+                </button>
+            }
+            else if (_source == "engine")
+            {
+                <p class="tp-help">Otro pipeline aporta los temas. Le pasamos el contexto y lo que ya está hecho, y solo entra en la cola lo que cumple el formato.</p>
+
+                @if (_engine is { } engine)
+                {
+                    <div class="tp-engine @(EngineProblem is not null ? "is-error" : "")">
+                        <div class="tp-engine-head">
+                            <i class="bi bi-cpu"></i>
+                            <a href="/projects/@engine.EngineProjectId" title="Abrir el pipeline motor">@engine.EngineName</a>
+                            <span class="tp-badge">@(EngineBusy ? "Buscando" : engine.AutoRefill ? "Automático" : "Bajo demanda")</span>
+                        </div>
+                        <div class="tp-engine-state">
+                            @if (EngineBusy)
+                            {
+                                <span class="spinner"></span> <text>El motor está trabajando. Puede tardar unos minutos; puedes cerrar el panel.</text>
+                            }
+                            else if (EngineProblem is { } problem)
+                            {
+                                <text>@problem</text>
+                                @if (engine.AutoRefill && engine.NextAttemptAt is { } retry && retry > DateTime.UtcNow)
+                                {
+                                    <text> Se reintentará a partir del @Format(retry).</text>
+                                }
+                            }
+                            else if (engine.LastRunAt is { } last)
+                            {
+                                <text>Última petición: @Format(last) · @(engine.LastAddedCount == 1 ? "1 tema añadido" : $"{engine.LastAddedCount} temas añadidos")</text>
+                            }
+                            else
+                            {
+                                <text>Todavía no se le ha pedido ningún tema.</text>
+                            }
+                        </div>
+                        @if (engine.LastDiscarded.Count > 0 && !EngineBusy)
+                        {
+                            <details class="tp-details">
+                                <summary>@engine.LastDiscarded.Count @(engine.LastDiscarded.Count == 1 ? "propuesta descartada" : "propuestas descartadas")</summary>
+                                <ul>
+                                    @foreach (var reason in engine.LastDiscarded)
+                                    {
+                                        <li>@reason</li>
+                                    }
+                                </ul>
+                            </details>
+                        }
+                        <button class="btn btn-primary tp-main-btn" disabled="@(EngineBusy || EngineDirty)" @onclick="RunEngineAsync"
+                                title="@(EngineDirty ? "Guarda los cambios antes de pedir temas" : "Pedir temas sin esperar a que se vacíe la cola")">
+                            <i class="bi bi-lightning-charge"></i> Pedir @engine.Count ahora
+                        </button>
+                    </div>
+                }
+
+                <label class="tp-field">
+                    <span>Pipeline motor</span>
+                    <select @bind="_engineId">
+                        <option value="">Elige un pipeline</option>
+                        @foreach (var p in _candidates)
+                        {
+                            <option value="@p.Id">@p.Name</option>
+                        }
+                    </select>
+                </label>
+                <label class="tp-field">
+                    <span>Indicaciones para el motor (opcional)</span>
+                    <textarea rows="3" @bind="_engineBrief" placeholder="Ej.: solo perros, tono divertido, nada de salud"></textarea>
+                </label>
+                <label class="tp-field is-count">
+                    <span>Temas por petición</span>
+                    <input type="number" min="1" max="50" @bind="_engineCount" />
+                </label>
+                <label class="tp-check">
+                    <input type="checkbox" @bind="_engineAuto" />
+                    <span>Pedir más en cuanto la cola se quede vacía</span>
+                </label>
+                @if (_engineAuto && Pending.Count == 0 && _engine is null)
+                {
+                    <div class="tp-note"><i class="bi bi-info-circle"></i> La cola está vacía: se le pedirán temas nada más guardar.</div>
+                }
+                <div class="tp-actions">
+                    <button class="btn @(_engine is null ? "btn-primary" : "btn-secondary")" disabled="@(_engineSaving || !EngineDirty || EngineId is null)" @onclick="SaveEngineAsync">
+                        @(_engine is null ? "Asignar motor" : "Guardar cambios")
+                    </button>
+                    @if (_engine is not null)
+                    {
+                        <button class="btn btn-ghost btn-danger-ghost" disabled="@_engineSaving" @onclick="RemoveEngineAsync">Quitar motor</button>
+                    }
+                </div>
+
+                <button type="button" class="tp-link" aria-expanded="@(_preview is not null ? "true" : "false")" @onclick="TogglePreviewAsync">
+                    <i class="bi bi-braces"></i> @(_preview is null ? "Ver qué recibe y qué debe devolver" : "Ocultar el formato")
+                </button>
+                @if (_preview is not null)
+                {
+                    <div class="tp-preview">
+                        <strong>Recibe en su módulo de Inicio</strong>
+                        <pre>@_preview.Input</pre>
+                        <strong>Debe devolver</strong>
+                        <p class="tp-help">Se añade solo a su último módulo de texto; no tienes que escribirlo en ningún prompt.</p>
+                        <pre>@_preview.Contract</pre>
+                    </div>
+                }
+            }
+            else
+            {
+                <p class="tp-help">Escribe la ejecución tú mismo. Si solo tienes una idea, la IA te la redacta y tú la revisas.</p>
+                <label class="tp-field">
+                    <span>Tu idea (opcional)</span>
+                    <input type="text" @bind="_idea" placeholder="Ej.: por qué los gatos amasan" />
+                </label>
+                <button class="btn btn-ghost tp-draft-btn" disabled="@_drafting" @onclick="DraftAsync">
+                    @if (_drafting)
+                    {
+                        <span class="spinner"></span> <text>Redactando...</text>
+                    }
+                    else
+                    {
+                        <i class="bi bi-stars"></i> <text>Redactar con IA</text>
+                    }
+                </button>
+                <label class="tp-field">
+                    <span>Título del tema (opcional)</span>
+                    <input type="text" maxlength="200" @bind="_newTopic" />
+                </label>
+                <label class="tp-field">
+                    <span>Prompt de la ejecución</span>
+                    <textarea rows="5" @bind="_newContent" @bind:event="oninput" placeholder="Qué pieza debe producir esta ejecución"></textarea>
+                </label>
+                @VariableFields(_newVariables, (key, value) => { SetValue(_newVariables, key, value); return Task.CompletedTask; })
+                <div class="tp-actions">
+                    <button class="btn btn-primary" disabled="@(_adding || string.IsNullOrWhiteSpace(_newContent))" @onclick="() => AddManualAsync(false)">Añadir a la cola</button>
+                    <button class="btn btn-secondary" disabled="@(_adding || Executing || string.IsNullOrWhiteSpace(_newContent))" @onclick="() => AddManualAsync(true)">
+                        <i class="bi bi-play-fill"></i> Añadir y ejecutar
+                    </button>
+                </div>
+            }
+
+            @if (Variables.Count > 0 && _source != "manual")
+            {
+                <p class="tp-help">
+                    Cada tema traerá también el valor de
+                    @foreach (var v in Variables)
+                    {
+                        <code title="@VariableLabels.Hint(v)">@v.Key</code>
+                    }
+                </p>
+            }
+        </section>
+
+        <section class="tp-queue">
+            <div class="tp-tabs" role="tablist">
+                @ListTab("pending", "Próximas", Pending.Count)
+                @ListTab("used", "Usadas", Used.Count)
+                @ListTab("runs", "Ejecuciones", Executions.Count)
+            </div>
+
+            @if (_list == "pending")
+            {
+                @if (Pending.Count == 0 && EngineBusy)
+                {
+                    <div class="tp-empty">
+                        <span class="spinner"></span>
+                        <strong>@_engine?.EngineName está buscando temas</strong>
+                        <span>Aparecerán aquí en cuanto termine.</span>
+                    </div>
+                }
+                else if (Pending.Count == 0)
+                {
+                    <div class="tp-empty">
+                        <i class="bi bi-inbox"></i>
+                        <strong>La cola está vacía</strong>
+                        <span>Añade temas con la IA, a mano o asigna un motor para que se rellene sola.</span>
+                    </div>
+                }
+                <ol class="tp-list">
+                    @for (var i = 0; i < Pending.Count; i++)
+                    {
+                        var index = i;
+                        var prompt = Pending[i];
+                        var open = _openId == prompt.Id;
+                        var runAt = RunAt(index);
+                        <li class="tp-item @(open ? "is-open" : "")" @key="prompt.Id">
+                            <div class="tp-date" title="@(runAt is null ? "Sin fecha: no hay programación activa usando la cola" : Format(runAt.Value))">
+                                @if (runAt is { } at)
+                                {
+                                    <span>@at.ToLocalTime().ToString("ddd", Es).TrimEnd('.')</span>
+                                    <strong>@at.ToLocalTime().Day</strong>
+                                    <span>@at.ToLocalTime().ToString("MMM", Es).TrimEnd('.')</span>
+                                }
+                                else
+                                {
+                                    <strong>@(index + 1)</strong>
+                                }
+                            </div>
+                            <div class="tp-card">
+                                <div class="tp-card-head">
+                                    <button type="button" class="tp-card-toggle" aria-expanded="@(open ? "true" : "false")" @onclick="() => _openId = open ? null : prompt.Id">
+                                        <strong>@TitleOf(prompt)</strong>
+                                        @if (!open && !string.IsNullOrWhiteSpace(prompt.Topic))
+                                        {
+                                            <span>@prompt.Content</span>
+                                        }
+                                    </button>
+                                    <div class="tp-card-actions">
+                                        <button type="button" class="tp-icon-btn is-run" title="Ejecutar ahora" disabled="@(Executing || _runningId is not null)" @onclick="() => ExecuteAsync(prompt.Id)">
+                                            @if (_runningId == prompt.Id)
+                                            {
+                                                <span class="spinner"></span>
+                                            }
+                                            else
+                                            {
+                                                <i class="bi bi-play-fill"></i>
+                                            }
+                                        </button>
+                                        <button type="button" class="tp-icon-btn" title="Adelantar" disabled="@(index == 0)" @onclick="() => MoveAsync(index, -1)"><i class="bi bi-chevron-up"></i></button>
+                                        <button type="button" class="tp-icon-btn" title="Retrasar" disabled="@(index == Pending.Count - 1)" @onclick="() => MoveAsync(index, 1)"><i class="bi bi-chevron-down"></i></button>
+                                        <button type="button" class="tp-icon-btn is-danger" title="Quitar de la cola" @onclick="() => DeleteAsync(prompt.Id)"><i class="bi bi-trash"></i></button>
+                                    </div>
+                                </div>
+                                @if (open)
+                                {
+                                    <div class="tp-card-body">
+                                        <label class="tp-field">
+                                            <span>Título del tema</span>
+                                            <input type="text" maxlength="200" value="@prompt.Topic"
+                                                   @onchange="e => UpdateAsync(prompt.Id, p => p with { Topic = Text(e).Trim() })" />
+                                        </label>
+                                        <label class="tp-field">
+                                            <span>Prompt</span>
+                                            <textarea rows="5" value="@prompt.Content"
+                                                      @onchange="e => UpdateAsync(prompt.Id, p => p with { Content = Text(e) })"></textarea>
+                                        </label>
+                                        @VariableFields(prompt.Variables, (key, value) => UpdateAsync(prompt.Id, p => p with { Variables = WithValue(p.Variables, key, value) }))
+                                    </div>
+                                }
+                                else
+                                {
+                                    @Chips(prompt.Variables)
+                                }
+                            </div>
+                        </li>
+                    }
+                </ol>
+            }
+            else if (_list == "used")
+            {
+                @if (Used.Count == 0)
+                {
+                    <div class="tp-empty"><i class="bi bi-clock-history"></i><strong>Aún no se ha usado ningún tema</strong></div>
+                }
+                <ol class="tp-list">
+                    @foreach (var prompt in Used)
+                    {
+                        <li class="tp-item" @key="prompt.Id">
+                            @DateBox(prompt.UsedAt ?? prompt.UpdatedAt)
+                            <div class="tp-card">
+                                <div class="tp-card-head">
+                                    <div class="tp-card-toggle">
+                                        <strong>@TitleOf(prompt)</strong>
+                                        @if (!string.IsNullOrWhiteSpace(prompt.Topic))
+                                        {
+                                            <span>@prompt.Content</span>
+                                        }
+                                    </div>
+                                    <div class="tp-card-actions">
+                                        <button type="button" class="tp-icon-btn is-danger" title="Olvidar este tema: se podrá volver a proponer" @onclick="() => DeleteAsync(prompt.Id)"><i class="bi bi-trash"></i></button>
+                                    </div>
+                                </div>
+                                @Chips(prompt.Variables)
+                            </div>
+                        </li>
+                    }
+                </ol>
+            }
+            else
+            {
+                @if (Executions.Count == 0)
+                {
+                    <div class="tp-empty"><i class="bi bi-clock-history"></i><strong>No hay ejecuciones previas</strong></div>
+                }
+                <ol class="tp-list">
+                    @foreach (var exec in Executions.Take(RecentRuns))
+                    {
+                        <li class="tp-item" @key="exec.Id">
+                            @DateBox(exec.CreatedAt)
+                            <div class="tp-card">
+                                <div class="tp-card-head">
+                                    <div class="tp-card-toggle">
+                                        <strong>@(string.IsNullOrWhiteSpace(exec.UserInput) ? "(sin input)" : exec.UserInput)</strong>
+                                        <span>@StatusLabel(exec.Status)</span>
+                                    </div>
+                                    <div class="tp-card-actions">
+                                        <button type="button" class="tp-icon-btn" title="Repetir con el mismo prompt y variables" disabled="@Executing" @onclick="() => OnRepeat.InvokeAsync(exec)"><i class="bi bi-arrow-repeat"></i></button>
+                                    </div>
+                                </div>
+                                @Chips(exec.Variables)
+                            </div>
+                        </li>
+                    }
+                </ol>
+                @if (Executions.Count > 0)
+                {
+                    <button type="button" class="tp-link" @onclick="() => OnShowHistory.InvokeAsync()">Ver el historial completo (@Executions.Count)</button>
+                }
+            }
+        </section>
+    </div>
+</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid ProjectId { get; set; }
+    [Parameter] public IReadOnlyList<ProjectVariableResponse> Variables { get; set; } = [];
+    [Parameter] public IReadOnlyList<DirectoryFoldersResponse> DirectoryFolders { get; set; } = [];
+    [Parameter] public IReadOnlyList<ExecutionResponse> Executions { get; set; } = [];
+
+    /// <summary>Hay una ejecucion del pipeline en marcha: no se puede lanzar otra.</summary>
+    [Parameter] public bool Executing { get; set; }
+
+    /// <summary>Lanza un prompt de la cola y devuelve el error, si lo hay.</summary>
+    [Parameter, EditorRequired] public Func<Guid, Task<string?>> OnExecute { get; set; } = default!;
+    [Parameter] public EventCallback<ExecutionResponse> OnRepeat { get; set; }
+    [Parameter] public EventCallback OnShowHistory { get; set; }
+
+    private const int RecentRuns = 10;
+    private static readonly TimeSpan EnginePollInterval = TimeSpan.FromSeconds(3);
+    private static readonly CultureInfo Es = CultureInfo.GetCultureInfo("es-ES");
+
+    private readonly CancellationTokenSource _disposed = new();
+    private bool _loading = true;
+    private string? _error;
+    private string _source = "ai";
+    private string _list = "pending";
+    private Guid? _openId;
+    private Guid? _runningId;
+    private List<PlannedPromptResponse> _prompts = [];
+    private UpcomingRunsResponse? _upcoming;
+
+    // Con IA
+    private List<PlannerModelOption> _models = [];
+    private string? _modelName;
+    private string? _instructions;
+    private int _count = 5;
+    private bool _replace;
+    private bool _generating;
+
+    // Motor
+    private ThemeEngineResponse? _engine;
+    private List<ProjectResponse> _candidates = [];
+    private string _engineId = "";
+    private string? _engineBrief;
+    private int _engineCount = 10;
+    private bool _engineAuto = true;
+    private bool _engineSaving;
+    private bool _enginePolling;
+    private ThemeEnginePreviewResponse? _preview;
+
+    // A mano
+    private string? _idea;
+    private string? _newTopic;
+    private string? _newContent;
+    private Dictionary<string, string> _newVariables = new(StringComparer.OrdinalIgnoreCase);
+    private bool _drafting;
+    private bool _adding;
+
+    private List<PlannedPromptResponse> Pending = [];
+    private List<PlannedPromptResponse> Used = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await GuardAsync(async () =>
+        {
+            var models = Api.GetPlannerModelsAsync();
+            var projects = Api.GetProjectsAsync();
+            var engine = Api.GetThemeEngineAsync(ProjectId);
+            await Task.WhenAll(models, projects, engine, ReloadQueueAsync());
+
+            _models = models.Result;
+            // El primero de la lista es el modelo recomendado.
+            _modelName = _models.FirstOrDefault()?.ModelName;
+            _candidates = projects.Result.Where(p => p.Id != ProjectId).OrderBy(p => p.Name).ToList();
+            SetEngine(engine.Result);
+            if (_engine is not null) _source = "engine";
+        });
+        _loading = false;
+        if (_engine is { IsRunning: true }) _ = PollEngineAsync(_engine.LastRunAt);
+    }
+
+    private async Task ReloadQueueAsync()
+    {
+        var prompts = Api.GetPlannedPromptsAsync(ProjectId);
+        var upcoming = Api.GetUpcomingRunsAsync(ProjectId, 50);
+        await Task.WhenAll(prompts, upcoming);
+        _upcoming = upcoming.Result;
+        SetPrompts(prompts.Result);
+    }
+
+    private void SetPrompts(List<PlannedPromptResponse> prompts)
+    {
+        _prompts = prompts;
+        Pending = prompts.Where(p => p.Status == "Pending").ToList();
+        Used = prompts.Where(p => p.Status != "Pending").OrderByDescending(p => p.UsedAt ?? p.UpdatedAt).ToList();
+    }
+
+    /// <summary>Ejecuta una accion y convierte un fallo de red en un aviso del panel.</summary>
+    private async Task GuardAsync(Func<Task> action)
+    {
+        _error = null;
+        try { await action(); }
+        catch (Exception ex) { _error = $"Error de conexión: {ex.Message}"; }
+    }
+
+    // ── Resumen ──
+
+    private bool QueueDrivesRuns => _upcoming is { HasSchedule: true, IsEnabled: true, UsesPromptQueue: true };
+
+    private DateTime? RunAt(int index) =>
+        QueueDrivesRuns && index < _upcoming!.Runs.Count ? _upcoming.Runs[index].RunAtUtc : null;
+
+    private string NextRunLabel => _upcoming is { HasSchedule: true, IsEnabled: true, Runs.Count: > 0 }
+        ? Format(_upcoming.Runs[0].RunAtUtc)
+        : "Manual";
+
+    private string CoverageLabel
+    {
+        get
+        {
+            if (Pending.Count == 0) return "Sin temas";
+            if (!QueueDrivesRuns) return "Sin fecha";
+            return RunAt(Pending.Count - 1) is { } last ? last.ToLocalTime().ToString("d MMM", Es) : "Más de 50 ejecuciones";
+        }
+    }
+
+    private string? ScheduleWarning => _upcoming switch
+    {
+        null or { HasSchedule: false } => "Este pipeline no tiene programación: los temas solo se ejecutan a mano.",
+        { IsEnabled: false } => "La programación está en pausa: los temas solo se ejecutan a mano.",
+        { UsesPromptQueue: false } => "La programación no usa esta cola. Actívalo en Ajustes > Programación.",
+        _ => null,
+    };
+
+    // ── Con IA ──
+
+    private async Task GenerateAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_instructions)) { _error = "Escribe sobre qué quieres los próximos temas."; return; }
+        if (_count is < 1 or > 50) { _error = "El número de temas debe estar entre 1 y 50."; return; }
+        if (string.IsNullOrWhiteSpace(_modelName)) { _error = "Elige un modelo."; return; }
+
+        _generating = true;
+        await GuardAsync(async () =>
+        {
+            var (ok, _, error) = await Api.GeneratePlannedPromptsAsync(
+                ProjectId, new GeneratePlannedPromptsRequest(_modelName, _count, _instructions, _replace));
+            if (!ok) { _error = error ?? "No se pudieron generar los temas."; return; }
+            _list = "pending";
+            await ReloadQueueAsync();
+        });
+        _generating = false;
+    }
+
+    // ── Motor ──
+
+    private Guid? EngineId => Guid.TryParse(_engineId, out var id) ? id : null;
+    private bool EngineBusy => _enginePolling || _engine is { IsRunning: true };
+    private string? EngineProblem => _engine?.Problem ?? _engine?.LastError;
+
+    private bool EngineDirty => _engine is null
+        || EngineId != _engine.EngineProjectId
+        || _engineCount != _engine.Count
+        || _engineAuto != _engine.AutoRefill
+        || (_engineBrief ?? "").Trim() != (_engine.Brief ?? "");
+
+    private void SetEngine(ThemeEngineResponse? engine)
+    {
+        _engine = engine;
+        _engineId = engine?.EngineProjectId.ToString() ?? "";
+        _engineBrief = engine?.Brief;
+        _engineCount = engine?.Count ?? 10;
+        _engineAuto = engine?.AutoRefill ?? true;
+    }
+
+    private async Task SaveEngineAsync()
+    {
+        if (EngineId is not { } id) return;
+        _engineSaving = true;
+        await GuardAsync(async () =>
+        {
+            var (ok, engine, error) = await Api.SaveThemeEngineAsync(
+                ProjectId, new SaveThemeEngineRequest(id, _engineCount, _engineBrief, _engineAuto));
+            if (!ok) { _error = error ?? "No se pudo asignar el motor."; return; }
+            SetEngine(engine);
+            _preview = null;
+            // Con la cola vacia el servidor pide temas en su siguiente revision.
+            if (_engineAuto && Pending.Count == 0) _ = PollEngineAsync(engine?.LastRunAt);
+        });
+        _engineSaving = false;
+    }
+
+    private async Task RemoveEngineAsync()
+    {
+        _engineSaving = true;
+        await GuardAsync(async () =>
+        {
+            var (ok, error) = await Api.DeleteThemeEngineAsync(ProjectId);
+            if (ok) SetEngine(null);
+            else _error = error ?? "No se pudo quitar el motor.";
+        });
+        _engineSaving = false;
+    }
+
+    private async Task RunEngineAsync()
+    {
+        await GuardAsync(async () =>
+        {
+            var previous = _engine?.LastRunAt;
+            var (ok, error) = await Api.RunThemeEngineAsync(ProjectId);
+            if (ok) _ = PollEngineAsync(previous);
+            else _error = error ?? "No se pudo llamar al motor.";
+        });
+    }
+
+    /// <summary>Espera a que el motor termine: lo sabemos porque cambia la fecha de la ultima peticion.</summary>
+    private async Task PollEngineAsync(DateTime? previousRunAt)
+    {
+        if (_enginePolling) return;
+        _enginePolling = true;
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(EnginePollInterval, _disposed.Token);
+                ThemeEngineResponse? engine;
+                try { engine = await Api.GetThemeEngineAsync(ProjectId); }
+                catch (HttpRequestException) { continue; }
+
+                if (engine is not null && engine.LastRunAt == previousRunAt) continue;
+
+                // Sin SetEngine: el usuario puede estar editando el formulario.
+                _engine = engine;
+                await GuardAsync(ReloadQueueAsync);
+                break;
+            }
+        }
+        catch (OperationCanceledException) { return; }
+        finally { _enginePolling = false; }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task TogglePreviewAsync()
+    {
+        if (_preview is not null) { _preview = null; return; }
+        await GuardAsync(async () =>
+            _preview = await Api.GetThemeEnginePreviewAsync(ProjectId, _engineCount, _engineBrief));
+    }
+
+    // ── A mano ──
+
+    private async Task DraftAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_idea) && string.IsNullOrWhiteSpace(_newContent))
+        {
+            _error = "Escribe la idea, o un borrador del prompt, antes de pedir ayuda.";
+            return;
+        }
+
+        _drafting = true;
+        await GuardAsync(async () =>
+        {
+            var (ok, draft, error) = await Api.DraftPlannedPromptAsync(
+                ProjectId, new DraftPlannedPromptRequest(_modelName ?? "", _idea ?? "", _newContent, _newVariables));
+            if (!ok || draft is null) { _error = error ?? "La IA no devolvió ninguna propuesta."; return; }
+
+            _newContent = draft.Content;
+            // Lo que el usuario ya habia fijado se respeta: solo se rellenan los huecos.
+            foreach (var (key, value) in draft.Variables)
+                if (!string.IsNullOrWhiteSpace(value)) _newVariables.TryAdd(key, value);
+        });
+        _drafting = false;
+    }
+
+    private async Task AddManualAsync(bool run)
+    {
+        if (string.IsNullOrWhiteSpace(_newContent)) return;
+        _adding = true;
+        PlannedPromptResponse? created = null;
+        await GuardAsync(async () =>
+        {
+            var (ok, item, error) = await Api.CreatePlannedPromptAsync(
+                ProjectId, _newContent.Trim(), _newVariables.Count == 0 ? null : _newVariables, _newTopic);
+            if (!ok || item is null) { _error = error ?? "No se pudo añadir la ejecución."; return; }
+
+            created = item;
+            SetPrompts([.. _prompts, item]);
+            _idea = _newTopic = _newContent = null;
+            _newVariables = new(StringComparer.OrdinalIgnoreCase);
+            _list = "pending";
+        });
+        _adding = false;
+        if (run && created is not null) await ExecuteAsync(created.Id);
+    }
+
+    // ── Cola ──
+
+    private async Task ExecuteAsync(Guid promptId)
+    {
+        _runningId = promptId;
+        await GuardAsync(async () =>
+        {
+            var error = await OnExecute(promptId);
+            await ReloadQueueAsync();
+            _error = error;
+        });
+        _runningId = null;
+    }
+
+    private async Task UpdateAsync(Guid promptId, Func<PlannedPromptResponse, PlannedPromptResponse> change)
+    {
+        if (_prompts.FirstOrDefault(p => p.Id == promptId) is not { } current) return;
+        var changed = change(current);
+        await GuardAsync(async () =>
+        {
+            var (ok, item, error) = await Api.UpdatePlannedPromptAsync(
+                ProjectId, promptId, changed.Content, changed.Variables, changed.Topic ?? "");
+            if (ok && item is not null) SetPrompts(_prompts.Select(p => p.Id == promptId ? item : p).ToList());
+            else _error = error ?? "No se pudo guardar el cambio.";
+        });
+    }
+
+    private Task DeleteAsync(Guid promptId) => GuardAsync(async () =>
+    {
+        var (ok, error) = await Api.DeletePlannedPromptAsync(ProjectId, promptId);
+        if (ok) SetPrompts(_prompts.Where(p => p.Id != promptId).ToList());
+        else _error = error ?? "No se pudo quitar.";
+    });
+
+    private Task MoveAsync(int index, int delta) => GuardAsync(async () =>
+    {
+        var order = Pending.Select(p => p.Id).ToList();
+        (order[index], order[index + delta]) = (order[index + delta], order[index]);
+        var ids = _prompts.Where(p => p.Status != "Pending").Select(p => p.Id).Concat(order).ToList();
+        var (ok, list, error) = await Api.ReorderPlannedPromptsAsync(ProjectId, ids);
+        if (ok && list is not null) SetPrompts(list);
+        else _error = error ?? "No se pudo cambiar el orden.";
+    });
+
+    // ── Piezas de la vista ──
+
+    private RenderFragment SourceTab(string id, string icon, string label) =>
+        @<button type="button" role="tab" aria-selected="@(_source == id ? "true" : "false")" class="@(_source == id ? "is-active" : "")"
+                 @onclick="() => _source = id">
+            <i class="bi @icon"></i> @label
+            @if (id == "engine" && _engine is not null)
+            {
+                <span class="tp-dot @(EngineProblem is null ? "" : "is-error")" title="Motor asignado"></span>
+            }
+        </button>;
+
+    private RenderFragment ListTab(string id, string label, int count) =>
+        @<button type="button" role="tab" aria-selected="@(_list == id ? "true" : "false")" class="@(_list == id ? "is-active" : "")"
+                 @onclick="() => _list = id">@label <span class="tp-count">@count</span></button>;
+
+    private RenderFragment DateBox(DateTime utc) =>
+        @<div class="tp-date is-past" title="@Format(utc)">
+            <strong>@utc.ToLocalTime().Day</strong>
+            <span>@utc.ToLocalTime().ToString("MMM", Es).TrimEnd('.')</span>
+        </div>;
+
+    private RenderFragment Chips(Dictionary<string, string>? values) =>
+        @<text>
+            @if (values is { Count: > 0 })
+            {
+                <div class="variables-chips">
+                    @foreach (var kv in values.OrderBy(k => k.Key))
+                    {
+                        <span class="variables-chip"><strong>@kv.Key</strong>: @kv.Value</span>
+                    }
+                </div>
+            }
+        </text>;
+
+    private RenderFragment VariableFields(IReadOnlyDictionary<string, string>? values, Func<string, string, Task> onChange) =>
+        @<text>
+            @foreach (var v in Variables)
+            {
+                <label class="tp-field" title="@VariableLabels.Hint(v)">
+                    <code>@v.Key</code>
+                    <VariableValueInput Variable="v" Value="@ValueOf(values, v.Key)" ValueChanged="@(value => onChange(v.Key, value))"
+                                        DirectoryFolders="DirectoryFolders" Placeholder="@VariableLabels.Placeholder(v)" />
+                </label>
+            }
+        </text>;
+
+    private static string ValueOf(IReadOnlyDictionary<string, string>? values, string key) =>
+        values?.FirstOrDefault(kv => string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase)).Value ?? "";
+
+    private static void SetValue(Dictionary<string, string> values, string key, string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) values.Remove(key);
+        else values[key] = value.Trim();
+    }
+
+    private static Dictionary<string, string> WithValue(Dictionary<string, string>? values, string key, string? value)
+    {
+        var copy = new Dictionary<string, string>(values ?? [], StringComparer.OrdinalIgnoreCase);
+        SetValue(copy, key, value);
+        return copy;
+    }
+
+    private static string TitleOf(PlannedPromptResponse prompt) =>
+        string.IsNullOrWhiteSpace(prompt.Topic) ? prompt.Content : prompt.Topic;
+
+    private static string Text(ChangeEventArgs e) => e.Value?.ToString() ?? "";
+
+    private static string Format(DateTime utc) => utc.ToLocalTime().ToString("d MMM, HH:mm", Es);
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "Completed" => "Completada",
+        "Failed" => "Fallida",
+        "Cancelled" => "Cancelada",
+        _ => "En curso",
+    };
+
+    public void Dispose()
+    {
+        _disposed.Cancel();
+        _disposed.Dispose();
+    }
+}

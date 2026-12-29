@@ -181,8 +181,23 @@ namespace Server.Services.Scheduler
 
                     // Tematicas automaticas: la cola esta vacia, el planificador genera las
                     // siguientes leyendo todo el historial y esta ejecucion usa la primera.
-                    if (schedule.UsePromptQueue && schedule.AutoPlanTopics && consumedPrompt is null
-                        && await TryAutoPlanAsync(db, schedule, dbName, ct))
+                    // Con motor asignado las aporta el motor, y solo el.
+                    var engine = schedule.UsePromptQueue
+                        ? await db.ThemeEngines.AsNoTracking().FirstOrDefaultAsync(e => e.ProjectId == schedule.ProjectId, ct)
+                        : null;
+                    string? engineError = null;
+                    if (engine is { AutoRefill: true } && consumedPrompt is null)
+                    {
+                        using var engineScope = _sp.CreateScope();
+                        var refill = await engineScope.ServiceProvider.GetRequiredService<ThemeEngineService>()
+                            .RequestAsync(schedule.ProjectId, dbName, onlyIfEmpty: true, ct);
+                        engineError = refill.Error;
+                    }
+
+                    if (schedule.UsePromptQueue && consumedPrompt is null
+                        && (engine is not null
+                            ? engine.AutoRefill && engineError is null
+                            : schedule.AutoPlanTopics && await TryAutoPlanAsync(db, schedule, dbName, ct)))
                     {
                         consumedPrompt = await db.PlannedPrompts
                             .Where(p => p.ProjectId == schedule.ProjectId && p.Status == PlannedPromptStatus.Pending)
@@ -199,13 +214,15 @@ namespace Server.Services.Scheduler
                     // Telegram) to create a new planning and skip this scheduled run.
                     if (schedule.UsePromptQueue && string.IsNullOrWhiteSpace(effectiveInput))
                     {
-                        var requested = await TryRequestPlanningAsync(db, schedule, dbName, ct);
-                        if (requested)
+                        var requested = await TryRequestPlanningAsync(db, schedule, dbName, ct, engineError);
+                        // Con motor nunca se ejecuta sin tema, aunque no haya Telegram por el que pedirlo.
+                        if (requested || engine is not null)
                         {
                             _log.LogInformation(
-                                "Schedule {Id}: no prompt available for project {ProjectId}, requested a new planning via Telegram; skipping run",
-                                schedule.Id, schedule.ProjectId);
-                            await RecordSkipAsync(db, schedule, EmptyQueueReason, ct);
+                                "Schedule {Id}: no prompt available for project {ProjectId}; skipping run (requested a new planning via Telegram: {Requested})",
+                                schedule.Id, schedule.ProjectId, requested);
+                            await RecordSkipAsync(db, schedule,
+                                engineError is null ? EmptyQueueReason : $"Cola vacia y el motor de tematicas fallo: {engineError}", ct);
                             continue;
                         }
 
@@ -260,7 +277,8 @@ namespace Server.Services.Scheduler
 
                         // Se ha gastado la ultima de la cola: se rellena ya, para que la
                         // siguiente ejecucion programada encuentre las tematicas listas.
-                        if (schedule.AutoPlanTopics
+                        // Con motor asignado lo hace ThemeEngineBackgroundService.
+                        if (schedule.AutoPlanTopics && engine is null
                             && !await db.PlannedPrompts.AnyAsync(p =>
                                 p.ProjectId == schedule.ProjectId && p.Status == PlannedPromptStatus.Pending, ct))
                         {
@@ -380,29 +398,7 @@ namespace Server.Services.Scheduler
                     return false;
                 }
 
-                var now = DateTime.UtcNow;
-                var maxOrder = await db.PlannedPrompts
-                    .Where(p => p.ProjectId == schedule.ProjectId)
-                    .Select(p => (int?)p.OrderIndex)
-                    .MaxAsync(ct) ?? -1;
-
-                var idx = maxOrder + 1;
-                foreach (var draft in result.Prompts)
-                {
-                    db.PlannedPrompts.Add(new PlannedPrompt
-                    {
-                        Id = Guid.NewGuid(),
-                        ProjectId = schedule.ProjectId,
-                        OrderIndex = idx++,
-                        Content = draft.Content,
-                        Topic = draft.Topic,
-                        VariablesJson = ExecutionVariables.Serialize(draft.Variables),
-                        Status = PlannedPromptStatus.Pending,
-                        CreatedAt = now,
-                        UpdatedAt = now,
-                    });
-                }
-                await db.SaveChangesAsync(ct);
+                await PlannedPromptQueue.AppendAsync(db, schedule.ProjectId, result.Prompts, ct);
 
                 _log.LogInformation("Schedule {Id}: auto-planned {Count} topic(s) for project {ProjectId}",
                     schedule.Id, result.Prompts.Count, schedule.ProjectId);
@@ -460,7 +456,7 @@ namespace Server.Services.Scheduler
         /// A pending request is sent again on every skipped run, so the pipeline never stops in silence.
         /// </summary>
         public async Task<bool> TryRequestPlanningAsync(
-            UserDbContext db, ProjectSchedule schedule, string dbName, CancellationToken ct)
+            UserDbContext db, ProjectSchedule schedule, string dbName, CancellationToken ct, string? engineError = null)
         {
             var project = await db.Projects
                 .Include(p => p.TelegramConnection)
@@ -468,6 +464,8 @@ namespace Server.Services.Scheduler
 
             if (project?.TelegramConnection is null)
                 return false;
+
+            var engineNote = engineError is null ? "" : $"\n\n⚙️ El motor de temáticas falló: {engineError}";
 
             var config = new TelegramConfig
             {
@@ -489,7 +487,7 @@ namespace Server.Services.Scheduler
                 .FirstOrDefaultAsync(ct);
             if (pending is not null)
             {
-                await RemindPlanningAsync(coreDb, telegram, config, pending, project.Name, ct);
+                await RemindPlanningAsync(coreDb, telegram, config, pending, project.Name, engineNote, ct);
                 return true;
             }
 
@@ -511,7 +509,7 @@ namespace Server.Services.Scheduler
             await coreDb.SaveChangesAsync(ct);
 
             var msg =
-                $"📭 [#{correlation.Token}] No quedan temáticas planificadas para \"{project.Name}\".\n\n" +
+                $"📭 [#{correlation.Token}] No quedan temáticas planificadas para \"{project.Name}\".{engineNote}\n\n" +
                 "Responde a este mensaje (citándolo) con la temática de las próximas ejecuciones " +
                 "(p. ej. «Halloween») y buscaré los mejores temas para planificarlas. También puedes enviar varios prompts, uno por línea.";
 
@@ -540,13 +538,13 @@ namespace Server.Services.Scheduler
         /// </summary>
         private async Task RemindPlanningAsync(
             CoreDbContext coreDb, TelegramService telegram, TelegramConfig config,
-            TelegramCorrelation pending, string projectName, CancellationToken ct)
+            TelegramCorrelation pending, string projectName, string engineNote, CancellationToken ct)
         {
             try
             {
                 var messageId = await telegram.SendTextMessageAsync(config,
                     $"📭 [#{pending.Token}] Hoy tocaba ejecutar \"{projectName}\" y se ha saltado: " +
-                    "siguen sin quedar temáticas planificadas.\n\n" +
+                    $"siguen sin quedar temáticas planificadas.{engineNote}\n\n" +
                     "Responde a este mensaje (citándolo) con la temática de las próximas ejecuciones, " +
                     "o con varios prompts, uno por línea.");
                 if (messageId is null) return;

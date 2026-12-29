@@ -94,9 +94,9 @@ public class AgentRuntimeTests
         var executor = new Mock<IPipelineExecutor>();
         executor.Setup(e => e.ExecuteAsync(projectId, It.IsAny<string?>(), It.IsAny<UserDbContext>(), Tenant,
                 It.IsAny<CancellationToken>(), It.IsAny<bool>(), It.IsAny<IReadOnlyDictionary<string, string>?>(),
-                It.IsAny<IReadOnlyList<Server.Services.Ai.Handlers.ProducedFile>?>()))
+                It.IsAny<IReadOnlyList<Server.Services.Ai.Handlers.ProducedFile>?>(), It.IsAny<string?>()))
             .Returns(async (Guid _, string? _, UserDbContext db, string _, CancellationToken _, bool _,
-                IReadOnlyDictionary<string, string>? _, IReadOnlyList<Server.Services.Ai.Handlers.ProducedFile>? _) =>
+                IReadOnlyDictionary<string, string>? _, IReadOnlyList<Server.Services.Ai.Handlers.ProducedFile>? _, string? _) =>
             {
                 var execution = new ProjectExecution
                 {
@@ -149,7 +149,7 @@ public class AgentRuntimeTests
         Assert.Equal("Post de otono", run.Prompt);
         env.Executor.Verify(e => e.ExecuteAsync(env.ProjectId, "Post de otono", It.IsAny<UserDbContext>(), Tenant,
             It.IsAny<CancellationToken>(), true, It.IsAny<IReadOnlyDictionary<string, string>?>(),
-            It.IsAny<IReadOnlyList<Server.Services.Ai.Handlers.ProducedFile>?>()), Times.Once);
+            It.IsAny<IReadOnlyList<Server.Services.Ai.Handlers.ProducedFile>?>(), It.IsAny<string?>()), Times.Once);
         Assert.Contains(env.Telegram.Bodies, b => b.Contains("Post publicado"));
 
         // El modelo recibio las indicaciones y la skill con su cupo.
@@ -283,7 +283,7 @@ public class AgentRuntimeTests
         env.Executor.Verify(e => e.ExecuteAsync(env.ProjectId, It.IsAny<string?>(), It.IsAny<UserDbContext>(), Tenant,
             It.IsAny<CancellationToken>(), true,
             It.Is<IReadOnlyDictionary<string, string>?>(v => v != null && v["url_web"] == url),
-            It.IsAny<IReadOnlyList<Server.Services.Ai.Handlers.ProducedFile>?>()), Times.Once);
+            It.IsAny<IReadOnlyList<Server.Services.Ai.Handlers.ProducedFile>?>(), It.IsAny<string?>()), Times.Once);
 
     private static Task WaitForCompletedAsync(Env env) => WaitForAsync(async () =>
     {

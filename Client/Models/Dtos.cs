@@ -439,7 +439,7 @@ public record PromptVersionResponse(Guid Id, string Field, string Content, strin
 // ── Planned Prompts ──
 public record GeneratePlannedPromptsRequest(string ModelName, int Count, string Instructions, bool ReplaceExisting = false);
 public record PlannerModelOption(string Provider, string ModelName, string DisplayName);
-public record CreatePlannedPromptRequest(string Content, Dictionary<string, string>? Variables = null);
+public record CreatePlannedPromptRequest(string Content, Dictionary<string, string>? Variables = null, string? Topic = null);
 /// <param name="Topic">Titulo del tema. Null lo deja como estaba; vacio lo quita.</param>
 public record UpdatePlannedPromptRequest(
     string Content, Dictionary<string, string>? Variables = null, string? Topic = null);
@@ -452,6 +452,15 @@ public record PlannedPromptResponse(
     Guid Id, Guid ProjectId, int OrderIndex, string Content, string Status,
     DateTime CreatedAt, DateTime UpdatedAt, DateTime? UsedAt, Guid? ExecutionId,
     Dictionary<string, string>? Variables = null, string? Topic = null);
+
+// ── Motor de tematicas (docs/MOTOR_TEMATICAS.md) ──
+public record SaveThemeEngineRequest(Guid EngineProjectId, int Count, string? Brief, bool AutoRefill = true);
+public record ThemeEngineResponse(
+    Guid EngineProjectId, string EngineName, int Count, string? Brief, bool AutoRefill, bool IsRunning,
+    string? Problem, DateTime? LastRunAt, int LastAddedCount, string? LastError, List<string> LastDiscarded,
+    DateTime? NextAttemptAt);
+/// <summary>Lo que recibira el motor y lo que se le exige, para revisarlo antes de asignarlo.</summary>
+public record ThemeEnginePreviewResponse(string Input, string Contract);
 
 // ── Structured Output ──
 public class StepOutputDto

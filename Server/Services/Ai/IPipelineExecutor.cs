@@ -10,7 +10,9 @@ namespace Server.Services.Ai
         /// las que no declare el proyecto se ignoran.</param>
         /// <param name="inputFiles">Archivos de entrada de la ejecucion (p. ej. el archivo
         /// nuevo de Drive de un trigger). Los emite el modulo de Inicio junto al texto.</param>
-        Task<ProjectExecution> ExecuteAsync(Guid projectId, string? userInput, UserDbContext db, string tenantDbName, CancellationToken ct = default, bool useHistory = true, IReadOnlyDictionary<string, string>? variableValues = null, IReadOnlyList<Handlers.ProducedFile>? inputFiles = null);
+        /// <param name="outputContract">Formato que quien lanza la ejecucion exige a su resultado.
+        /// Se anade al prompt de los modulos de texto terminales.</param>
+        Task<ProjectExecution> ExecuteAsync(Guid projectId, string? userInput, UserDbContext db, string tenantDbName, CancellationToken ct = default, bool useHistory = true, IReadOnlyDictionary<string, string>? variableValues = null, IReadOnlyList<Handlers.ProducedFile>? inputFiles = null, string? outputContract = null);
         Task<ProjectExecution> RetryFromModuleAsync(Guid executionId, Guid moduleId, string? comment, UserDbContext db, string tenantDbName, CancellationToken ct = default);
         Task<ProjectExecution> ResumeFromInteractionAsync(Guid executionId, string responseText, UserDbContext db, string tenantDbName, CancellationToken ct = default);
         Task<ProjectExecution> AbortFromInteractionAsync(Guid executionId, UserDbContext db, string tenantDbName);

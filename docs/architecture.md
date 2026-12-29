@@ -289,6 +289,8 @@ pipeline. El input de cada corrida se decide asi:
   ya esta en la cola, y genera 10 tematicas nuevas que se anaden al final. Si falla (sin API Key...)
   solo se registra y la ejecucion sigue su camino habitual; si el proyecto tiene Telegram, se avisa
   con la lista de temas.
+- Si el pipeline tiene un **motor de tematicas** (otro pipeline que las aporta), manda sobre
+  `AutoPlanTopics`: ver [MOTOR_TEMATICAS.md](MOTOR_TEMATICAS.md).
 
 Cuando el proyecto declara variables, una ejecucion planificada no es solo un prompt: cada
 `PlannedPrompt` guarda tambien el valor de esas variables (`PlannedPrompts.VariablesJson`).
@@ -314,20 +316,18 @@ lo mismo, al modelo se le pasan la fecha de hoy (peticiones de temporada) y los 
 estan en la cola —salvo que se vayan a reemplazar— o se han usado hace poco (las 30 ultimas
 ejecuciones planificadas gastadas).
 
-En la interfaz el planificador vive en su propio panel, que se abre con el boton
-"Planificador" de la barra del canvas (junto a "Sub-proyecto"). Ese panel reune la
-configuracion del generador, la cola de prompts, el historial y un timeline de
-ejecuciones futuras: cada numero es el siguiente prompt pendiente y, si hay
-programacion activa consumiendo la cola, la fecha estimada en que se lanzara. Las
-fechas las proyecta `GET /api/projects/{projectId}/schedule/upcoming`, que encadena
+En la interfaz el planificador es una ventana (`ThemePlanner.razor`) que se abre con el
+boton "Planificador" de la barra del canvas (junto a "Sub-proyecto"). A la izquierda se
+elige de donde salen los temas (con IA, motor o a mano) y a la derecha estan la cola, los
+temas usados y las ultimas ejecuciones. Cada tema pendiente lleva, si hay programacion
+activa consumiendo la cola, la fecha estimada en que se lanzara. Las fechas las proyecta `GET /api/projects/{projectId}/schedule/upcoming`, que encadena
 `SchedulerBackgroundService.ComputeNextRun` sobre su propio resultado.
 
 ### Ejecuciones planificadas a mano (con ayuda de la IA)
 
-La cola no depende del generador: en "Cola de prompts" el boton "+ Anadir" abre un
-formulario donde el usuario escribe a mano el prompt y el valor de cada variable, y lo
-guarda con "Anadir a la cola" (al final, como una ejecucion pendiente mas) o con
-"Anadir y ejecutar", que ademas la lanza en el momento sin esperar al cron.
+La cola no depende del generador: en "A mano" hay un formulario donde el usuario escribe a mano el prompt y el valor de cada variable, y lo
+guarda con "Añadir a la cola" (al final, como una ejecucion pendiente mas) o con
+"Añadir y ejecutar", que ademas la lanza en el momento sin esperar al cron.
 
 Dentro de ese formulario esta el asistente: el usuario cuenta la idea en una linea y
 `POST /api/projects/{projectId}/planned-prompts/draft` devuelve el prompt redactado y el

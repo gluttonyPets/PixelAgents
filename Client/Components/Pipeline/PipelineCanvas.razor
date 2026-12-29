@@ -33,7 +33,7 @@
             {
                 <button class="toolbar-btn @(_showPlannerPanel ? "is-active" : "")"
                         @onclick="TogglePlannerPanel"
-                        title="Planificador: genera y ordena la cola de prompts">
+                        title="Planificador: de donde salen los temas y en que orden se ejecutan">
                     <span class="toolbar-btn-icon"><i class="bi bi-calendar3"></i></span> Planificador
                 </button>
             }
@@ -73,11 +73,11 @@
         @* ── Panel flotante del planificador ── *@
         @if (_showPlannerPanel && PlannerPanel is not null)
         {
-            <div class="module-panel-backdrop" @onclick="ClosePlannerPanel"></div>
-            <div class="module-panel planner-float-panel">
+            <div class="planner-backdrop" @onclick="ClosePlannerPanel"></div>
+            <div class="module-panel planner-float-panel" role="dialog" aria-label="Planificador de temáticas">
                 <div class="module-panel-header">
-                    <span>Planificador</span>
-                    <button class="node-btn" @onclick="ClosePlannerPanel">&#x2715;</button>
+                    <span><i class="bi bi-calendar3"></i> Planificador de temáticas</span>
+                    <button class="node-btn" title="Cerrar" @onclick="ClosePlannerPanel">&#x2715;</button>
                 </div>
                 <div class="module-panel-body planner-float-body">
                     @PlannerPanel

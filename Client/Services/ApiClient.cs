@@ -1287,6 +1287,49 @@ public class ApiClient
         return await resp.Content.ReadFromJsonAsync<List<PlannerModelOption>>() ?? new();
     }
 
+    // ── Motor de tematicas ──
+
+    /// <summary>Motor asignado al pipeline, o null si no tiene.</summary>
+    public async Task<ThemeEngineResponse?> GetThemeEngineAsync(Guid projectId)
+    {
+        var resp = await SendAsync(HttpMethod.Get, $"/api/projects/{projectId}/theme-engine");
+        resp.EnsureSuccessStatusCode();
+        // Sin motor el servidor responde 200 con el cuerpo vacio o "null".
+        var body = await resp.Content.ReadAsStringAsync();
+        return string.IsNullOrWhiteSpace(body)
+            ? null
+            : System.Text.Json.JsonSerializer.Deserialize<ThemeEngineResponse>(body, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+    }
+
+    public async Task<ThemeEnginePreviewResponse?> GetThemeEnginePreviewAsync(Guid projectId, int count, string? brief)
+    {
+        var resp = await SendAsync(HttpMethod.Get,
+            $"/api/projects/{projectId}/theme-engine/preview?count={count}&brief={Uri.EscapeDataString(brief ?? "")}");
+        resp.EnsureSuccessStatusCode();
+        return await resp.Content.ReadFromJsonAsync<ThemeEnginePreviewResponse>();
+    }
+
+    public async Task<(bool Ok, ThemeEngineResponse? Result, string? Error)> SaveThemeEngineAsync(
+        Guid projectId, SaveThemeEngineRequest req)
+    {
+        var resp = await SendAsync(HttpMethod.Put, $"/api/projects/{projectId}/theme-engine", req);
+        if (!resp.IsSuccessStatusCode) return (false, null, await ReadErrorAsync(resp));
+        return (true, await resp.Content.ReadFromJsonAsync<ThemeEngineResponse>(), null);
+    }
+
+    public async Task<(bool Ok, string? Error)> DeleteThemeEngineAsync(Guid projectId)
+    {
+        var resp = await SendAsync(HttpMethod.Delete, $"/api/projects/{projectId}/theme-engine");
+        return resp.IsSuccessStatusCode ? (true, null) : (false, await ReadErrorAsync(resp));
+    }
+
+    /// <summary>Lanza una peticion al motor; el resultado se consulta con GetThemeEngineAsync.</summary>
+    public async Task<(bool Ok, string? Error)> RunThemeEngineAsync(Guid projectId)
+    {
+        var resp = await SendAsync(HttpMethod.Post, $"/api/projects/{projectId}/theme-engine/run");
+        return resp.IsSuccessStatusCode ? (true, null) : (false, await ReadErrorAsync(resp));
+    }
+
     public async Task<List<PlannedPromptResponse>> GetPlannedPromptsAsync(Guid projectId)
     {
         var resp = await SendAsync(HttpMethod.Get, $"/api/projects/{projectId}/planned-prompts");
@@ -1317,10 +1360,10 @@ public class ApiClient
     }
 
     public async Task<(bool Ok, PlannedPromptResponse? Result, string? Error)> CreatePlannedPromptAsync(
-        Guid projectId, string content, Dictionary<string, string>? variables = null)
+        Guid projectId, string content, Dictionary<string, string>? variables = null, string? topic = null)
     {
         var resp = await SendAsync(HttpMethod.Post, $"/api/projects/{projectId}/planned-prompts",
-            new CreatePlannedPromptRequest(content, variables));
+            new CreatePlannedPromptRequest(content, variables, topic));
         if (!resp.IsSuccessStatusCode)
             return (false, null, await ReadErrorAsync(resp));
         var result = await resp.Content.ReadFromJsonAsync<PlannedPromptResponse>();

@@ -28,12 +28,6 @@ public class SubProjectModuleHandler : IModuleHandler
 
     private static readonly JsonSerializerOptions JsonOptions = AiJson.Compact;
 
-    // Tipos de modulo que pausan la ejecucion esperando intervencion humana.
-    // En esta version no se soportan dentro de un sub-proyecto porque la
-    // ejecucion hija es sincrona respecto al nodo padre.
-    private static readonly HashSet<string> PausingTypes =
-        new(StringComparer.OrdinalIgnoreCase) { "Interaction", "Checkpoint" };
-
     private readonly IServiceProvider _serviceProvider;
     private readonly ITenantDbContextFactory _tenantFactory;
 
@@ -75,11 +69,8 @@ public class SubProjectModuleHandler : IModuleHandler
         if (activeModules.Count == 0)
             return ModuleResult.Failed($"El proyecto insertado '{childProject.Name}' no tiene modulos activos.");
 
-        var pausing = activeModules
-            .Where(pm => PausingTypes.Contains(pm.AiModule.ModuleType))
-            .Select(pm => pm.AiModule.ModuleType)
-            .Distinct()
-            .ToList();
+        // La ejecucion hija es sincrona respecto al nodo padre: no puede esperar a una persona.
+        var pausing = PipelineOutput.FindPausingTypes(activeModules);
         if (pausing.Count > 0)
             return ModuleResult.Failed(
                 $"El proyecto insertado '{childProject.Name}' contiene modulos interactivos ({string.Join(", ", pausing)}) " +
@@ -147,31 +138,7 @@ public class SubProjectModuleHandler : IModuleHandler
     {
         var ct = ctx.CancellationToken;
 
-        var connections = await childDb.ModuleConnections
-            .Where(c => c.ProjectId == childProject.Id)
-            .ToListAsync(ct);
-        var modulesWithOutgoing = connections.Select(c => c.FromModuleId).ToHashSet();
-
-        // Terminales = modulos activos sin conexion saliente, excluyendo Start
-        // (Start solo seria terminal en un proyecto vacio, que ya se descarto).
-        var terminalIds = childProject.ProjectModules
-            .Where(pm => pm.IsActive
-                && pm.AiModule.ModuleType != "Start"
-                && !modulesWithOutgoing.Contains(pm.Id))
-            .Select(pm => pm.Id)
-            .ToHashSet();
-
-        var steps = await childDb.StepExecutions
-            .Include(s => s.Files)
-            .Where(s => s.ExecutionId == childExecution.Id && s.Status == "Completed")
-            .ToListAsync(ct);
-
-        // Prioriza los pasos terminales; si por alguna razon no hay ninguno,
-        // usa el ultimo paso completado como salida.
-        var terminalSteps = steps.Where(s => terminalIds.Contains(s.ProjectModuleId)).ToList();
-        if (terminalSteps.Count == 0 && steps.Count > 0)
-            terminalSteps = new List<StepExecution> { steps.OrderBy(s => s.CompletedAt).Last() };
-
+        var terminalSteps = await PipelineOutput.LoadTerminalStepsAsync(childDb, childProject, childExecution.Id, ct);
         var childWorkspace = ResolveChildWorkspace(ctx.MediaRoot, childExecution.WorkspacePath);
 
         var contents = new List<string>();

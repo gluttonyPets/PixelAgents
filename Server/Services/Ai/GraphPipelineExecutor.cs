@@ -67,7 +67,8 @@ public class GraphPipelineExecutor : IPipelineExecutor
         CancellationToken ct = default,
         bool useHistory = true,
         IReadOnlyDictionary<string, string>? variableValues = null,
-        IReadOnlyList<ProducedFile>? inputFiles = null)
+        IReadOnlyList<ProducedFile>? inputFiles = null,
+        string? outputContract = null)
     {
         _logger = _baseLogger.WithTenant(_tenantFactory, tenantDbName);
 
@@ -109,6 +110,7 @@ public class GraphPipelineExecutor : IPipelineExecutor
         var modules = project.ProjectModules.Where(pm => pm.IsActive).ToList();
         var graph = BuildGraph(projectId, execution, userInput, modules, connections);
         graph.InputFiles = inputFiles ?? [];
+        graph.OutputContract = outputContract;
         variables.ApplyTo(graph);
         await LogVariablesAsync(projectId, executionId, variables);
         await LoadRulesIntoGraphAsync(db, graph, ct);

@@ -728,29 +728,7 @@ namespace Server.Services.Telegram
                 return;
             }
 
-            var now = DateTime.UtcNow;
-            var maxOrder = await db.PlannedPrompts
-                .Where(p => p.ProjectId == projectId)
-                .Select(p => (int?)p.OrderIndex)
-                .MaxAsync() ?? -1;
-
-            var idx = maxOrder + 1;
-            foreach (var draft in prompts)
-            {
-                db.PlannedPrompts.Add(new PlannedPrompt
-                {
-                    Id = Guid.NewGuid(),
-                    ProjectId = projectId,
-                    OrderIndex = idx++,
-                    Content = draft.Content,
-                    Topic = draft.Topic,
-                    VariablesJson = ExecutionVariables.Serialize(draft.Variables),
-                    Status = PlannedPromptStatus.Pending,
-                    CreatedAt = now,
-                    UpdatedAt = now,
-                });
-            }
-            await db.SaveChangesAsync();
+            await PlannedPromptQueue.AppendAsync(db, projectId, prompts);
 
             correlation.IsResolved = true;
             await _coreDb.SaveChangesAsync();

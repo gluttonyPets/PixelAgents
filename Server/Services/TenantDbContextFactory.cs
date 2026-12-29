@@ -255,6 +255,23 @@ namespace Server.Services
             RunSafe(ctx, @"ALTER TABLE ""PlannedPrompts"" ADD COLUMN IF NOT EXISTS ""Topic"" text", log);
             RunSafe(ctx, @"CREATE INDEX IF NOT EXISTS ""IX_PlannedPrompts_ProjectId"" ON ""PlannedPrompts"" (""ProjectId"")", log);
             RunSafe(ctx, @"CREATE INDEX IF NOT EXISTS ""IX_PlannedPrompts_ProjectId_Status_OrderIndex"" ON ""PlannedPrompts"" (""ProjectId"", ""Status"", ""OrderIndex"")", log);
+
+            // ── Motor de tematicas: pipeline que rellena la cola de otro ──
+            RunSafe(ctx, @"
+                CREATE TABLE IF NOT EXISTS ""ThemeEngines"" (
+                    ""ProjectId"" uuid NOT NULL PRIMARY KEY REFERENCES ""Projects""(""Id"") ON DELETE CASCADE,
+                    ""EngineProjectId"" uuid NOT NULL REFERENCES ""Projects""(""Id"") ON DELETE CASCADE,
+                    ""Count"" integer NOT NULL,
+                    ""Brief"" text,
+                    ""AutoRefill"" boolean NOT NULL,
+                    ""NextAttemptAt"" timestamp with time zone,
+                    ""LastRunAt"" timestamp with time zone,
+                    ""LastAddedCount"" integer NOT NULL,
+                    ""LastError"" text,
+                    ""LastDiscarded"" text,
+                    ""UpdatedAt"" timestamp with time zone NOT NULL
+                )", log);
+
             // ModuleFiles: paso de AiModuleId (catalogo) a ProjectModuleId (instancia).
             // Si la tabla todavia tiene la columna vieja, se elimina y se recrea con
             // el nuevo esquema. Los archivos existentes se descartan a proposito —

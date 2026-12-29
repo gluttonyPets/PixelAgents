@@ -110,6 +110,7 @@ builder.Services.AddSingleton<Server.Services.Telegram.ITelegramWorkDispatcher, 
 builder.Services.AddHostedService<Server.Services.Telegram.TelegramPollingService>();
 builder.Services.AddHostedService<Server.Services.Scheduler.SchedulerBackgroundService>();
 builder.Services.AddHostedService<Server.Services.Scheduler.StaleInteractionResumeService>();
+builder.Services.AddHostedService<Server.Services.Scheduler.ThemeEngineBackgroundService>();
 builder.Services.AddHostedService<Server.Services.Triggers.TriggerBackgroundService>();
 // --- Agentes (docs/AGENTES.md) ---
 builder.Services.AddScoped<Server.Services.Agents.SkillDescriptionService>();
@@ -119,6 +120,7 @@ builder.Services.AddScoped<Server.Services.Agents.AgentTelegramRouter>();
 builder.Services.AddHostedService<Server.Services.Agents.AgentSchedulerBackgroundService>();
 builder.Services.AddTransient<IPipelineExecutor, GraphPipelineExecutor>();
 builder.Services.AddScoped<IPromptPlannerService, PromptPlannerService>();
+builder.Services.AddScoped<ThemeEngineService>();
 builder.Services.AddScoped<IPromptBuilderService, PromptBuilderService>();
 builder.Services.AddHttpClient();
 builder.Services.AddMemoryCache();
@@ -3949,6 +3951,136 @@ app.MapDelete("/api/projects/{projectId:guid}/schedule", async (
     return Results.Ok(new { message = "Programacion eliminada" });
 }).RequireAuthorization();
 
+// ==================== Theme Engine Endpoints ====================
+
+static async Task<ThemeEngineResponse?> LoadThemeEngineAsync(UserDbContext db, Guid projectId)
+{
+    var engine = await db.ThemeEngines.AsNoTracking().FirstOrDefaultAsync(e => e.ProjectId == projectId);
+    if (engine is null) return null;
+
+    var name = await db.Projects.Where(p => p.Id == engine.EngineProjectId).Select(p => p.Name).FirstOrDefaultAsync();
+    return new ThemeEngineResponse(
+        engine.EngineProjectId, name ?? "", engine.Count, engine.Brief, engine.AutoRefill,
+        ThemeEngineService.IsRunning(projectId),
+        await ThemeEngineService.ValidateAsync(db, engine.EngineProjectId),
+        engine.LastRunAt, engine.LastAddedCount, engine.LastError,
+        engine.LastDiscarded?.Split('\n').ToList() ?? [], engine.NextAttemptAt);
+}
+
+app.MapGet("/api/projects/{projectId:guid}/theme-engine", async (
+    Guid projectId, HttpContext ctx, UserManager<ApplicationUser> um, ITenantDbContextFactory factory) =>
+{
+    await using var db = await ResolveTenantDb(ctx, um, factory);
+    if (db is null) return Results.Unauthorized();
+    return Results.Ok(await LoadThemeEngineAsync(db, projectId));
+}).RequireAuthorization();
+
+app.MapGet("/api/projects/{projectId:guid}/theme-engine/preview", async (
+    Guid projectId, int? count, string? brief,
+    HttpContext ctx, UserManager<ApplicationUser> um, ITenantDbContextFactory factory) =>
+{
+    await using var db = await ResolveTenantDb(ctx, um, factory);
+    if (db is null) return Results.Unauthorized();
+
+    var project = await db.Projects.FindAsync(projectId);
+    if (project is null) return Results.NotFound();
+
+    var request = await ThemeEngineService.BuildRequestAsync(
+        db, project, Math.Clamp(count ?? 10, 1, ThemeEngineService.MaxCount), brief);
+    return Results.Ok(new ThemeEnginePreviewResponse(request.Input, request.Contract));
+}).RequireAuthorization();
+
+app.MapPut("/api/projects/{projectId:guid}/theme-engine", async (
+    Guid projectId, SaveThemeEngineRequest req,
+    HttpContext ctx, UserManager<ApplicationUser> um, ITenantDbContextFactory factory) =>
+{
+    await using var db = await ResolveTenantDb(ctx, um, factory);
+    if (db is null) return Results.Unauthorized();
+
+    if (await db.Projects.FindAsync(projectId) is null) return Results.NotFound();
+    if (req.Count < 1 || req.Count > ThemeEngineService.MaxCount)
+        return Results.BadRequest(new { error = $"El numero de tematicas debe estar entre 1 y {ThemeEngineService.MaxCount}" });
+    if (req.EngineProjectId == projectId)
+        return Results.BadRequest(new { error = "Un pipeline no puede ser su propio motor." });
+    if (await ThemeEngineService.ValidateAsync(db, req.EngineProjectId) is { } problem)
+        return Results.BadRequest(new { error = problem });
+    // El motor no puede llevar dentro, como sub-proyecto, al pipeline al que alimenta.
+    if (await WouldCreateSubProjectCycleAsync(db, projectId, req.EngineProjectId))
+        return Results.BadRequest(new { error = "Ese pipeline contiene a este como sub-proyecto: no puede ser su motor." });
+
+    var engine = await db.ThemeEngines.FirstOrDefaultAsync(e => e.ProjectId == projectId);
+    if (engine is null)
+    {
+        engine = new ThemeEngine { ProjectId = projectId };
+        db.ThemeEngines.Add(engine);
+    }
+    else if (engine.EngineProjectId != req.EngineProjectId)
+    {
+        // El resultado guardado era de otro motor.
+        engine.LastRunAt = null;
+        engine.LastAddedCount = 0;
+        engine.LastError = engine.LastDiscarded = null;
+    }
+
+    engine.EngineProjectId = req.EngineProjectId;
+    engine.Count = req.Count;
+    engine.Brief = string.IsNullOrWhiteSpace(req.Brief) ? null : req.Brief.Trim();
+    engine.AutoRefill = req.AutoRefill;
+    // Si hay una peticion en marcha se conserva su reserva; si no, se puede pedir ya.
+    if (!ThemeEngineService.IsRunning(projectId)) engine.NextAttemptAt = null;
+    engine.UpdatedAt = DateTime.UtcNow;
+    await db.SaveChangesAsync();
+
+    return Results.Ok(await LoadThemeEngineAsync(db, projectId));
+}).RequireAuthorization();
+
+app.MapDelete("/api/projects/{projectId:guid}/theme-engine", async (
+    Guid projectId, HttpContext ctx, UserManager<ApplicationUser> um, ITenantDbContextFactory factory) =>
+{
+    await using var db = await ResolveTenantDb(ctx, um, factory);
+    if (db is null) return Results.Unauthorized();
+
+    var engine = await db.ThemeEngines.FirstOrDefaultAsync(e => e.ProjectId == projectId);
+    if (engine is null) return Results.NotFound();
+
+    db.ThemeEngines.Remove(engine);
+    await db.SaveChangesAsync();
+    return Results.NoContent();
+}).RequireAuthorization();
+
+// Pide tematicas ahora, haya o no pendientes. El motor puede tardar minutos: corre en segundo
+// plano y la pantalla consulta el GET hasta que IsRunning vuelve a false.
+app.MapPost("/api/projects/{projectId:guid}/theme-engine/run", async (
+    Guid projectId, HttpContext ctx, UserManager<ApplicationUser> um, ITenantDbContextFactory factory,
+    IHostApplicationLifetime lifetime) =>
+{
+    await using var db = await ResolveTenantDb(ctx, um, factory);
+    if (db is null) return Results.Unauthorized();
+
+    if (!await db.ThemeEngines.AnyAsync(e => e.ProjectId == projectId)) return Results.NotFound();
+    if (ThemeEngineService.IsRunning(projectId))
+        return Results.Conflict(new { error = "El motor ya esta buscando tematicas." });
+
+    var user = await um.GetUserAsync(ctx.User);
+    var tenantDbName = (await um.GetClaimsAsync(user!)).First(c => c.Type == "db_name").Value;
+
+    _ = Task.Run(async () =>
+    {
+        try
+        {
+            using var scope = app.Services.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<ThemeEngineService>()
+                .RequestAsync(projectId, tenantDbName, onlyIfEmpty: false, lifetime.ApplicationStopping);
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogError(ex, "Theme engine request failed for project {ProjectId}", projectId);
+        }
+    });
+
+    return Results.Accepted();
+}).RequireAuthorization();
+
 // ==================== Planned Prompts Endpoints ====================
 
 static PlannedPromptResponse ToPlannedPromptResponse(PlannedPrompt p) =>
@@ -4062,8 +4194,6 @@ app.MapPost("/api/projects/{projectId:guid}/planned-prompts/generate", async (
     if (!result.Success)
         return Results.BadRequest(new { error = result.Error });
 
-    var now = DateTime.UtcNow;
-
     if (req.ReplaceExisting)
     {
         var pending = await db.PlannedPrompts
@@ -4072,32 +4202,7 @@ app.MapPost("/api/projects/{projectId:guid}/planned-prompts/generate", async (
         db.PlannedPrompts.RemoveRange(pending);
     }
 
-    var maxOrder = await db.PlannedPrompts
-        .Where(p => p.ProjectId == projectId)
-        .Select(p => (int?)p.OrderIndex)
-        .MaxAsync(ct) ?? -1;
-
-    var created = new List<PlannedPrompt>();
-    var idx = maxOrder + 1;
-    foreach (var draft in result.Prompts)
-    {
-        var entity = new PlannedPrompt
-        {
-            Id = Guid.NewGuid(),
-            ProjectId = projectId,
-            OrderIndex = idx++,
-            Content = draft.Content,
-            Topic = draft.Topic,
-            VariablesJson = ExecutionVariables.Serialize(draft.Variables),
-            Status = PlannedPromptStatus.Pending,
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        db.PlannedPrompts.Add(entity);
-        created.Add(entity);
-    }
-
-    await db.SaveChangesAsync(ct);
+    var created = await PlannedPromptQueue.AppendAsync(db, projectId, result.Prompts, ct);
 
     return Results.Ok(created.Select(ToPlannedPromptResponse).ToList());
 }).RequireAuthorization();
@@ -4151,6 +4256,7 @@ app.MapPost("/api/projects/{projectId:guid}/planned-prompts", async (
         ProjectId = projectId,
         OrderIndex = maxOrder + 1,
         Content = req.Content.Trim(),
+        Topic = PlannerSchema.NormalizeTopic(req.Topic),
         VariablesJson = ExecutionVariables.Serialize(req.Variables),
         Status = PlannedPromptStatus.Pending,
         CreatedAt = now,

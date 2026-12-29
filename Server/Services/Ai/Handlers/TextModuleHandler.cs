@@ -121,6 +121,12 @@ public class TextModuleHandler : IModuleHandler
             }
         }
 
+        if (ctx.Graph.OutputContract is { } contract && ctx.Node.OutputPorts.All(p => p.Connections.Count == 0))
+        {
+            preamble.Add(contract);
+            await ctx.LogInfoAsync("[Text] Modulo final: se le exige el formato que espera quien ha lanzado el pipeline.");
+        }
+
         if (preamble.Count > 0)
             prompt = string.Join("\n\n", preamble) + "\n\n" + prompt;
 

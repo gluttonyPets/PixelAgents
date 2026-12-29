@@ -134,7 +134,7 @@ else
                             Executing="_executing"
                             StepStatuses="GetStepStatuses()"
                             ExecutionLogs="GetExecutionLogs()"
-                            OnPlannerPanelOpened="LoadPlannerData">
+                            OnPlannerPanelOpened="ReloadDirectoryFoldersAsync">
                 <TopPanel>
                     <div class="execute-inline">
                         <div class="execute-inline-title"><i class="bi bi-play-circle"></i> Ejecutar pipeline</div>
@@ -151,12 +151,12 @@ else
                                 {
                                     var key = c.Key;
                                     <div class="execute-variable-row">
-                                        <span class="execute-variable-key" title="@VariableHint(c)">@VariableMarker(key)</span>
+                                        <span class="execute-variable-key" title="@VariableLabels.Hint(c)">@VariableLabels.Marker(key)</span>
                                         <VariableValueInput Variable="c"
                                                             Value="@GetVariableValue(key)"
                                                             ValueChanged="@(v => SetVariableValue(key, v))"
                                                             DirectoryFolders="_directoryFolders"
-                                                            Placeholder="@VariablePlaceholder(c)"
+                                                            Placeholder="@VariableLabels.Placeholder(c)"
                                                             CssClass="execute-inline-input execute-variable-input" />
                                     </div>
                                 }
@@ -232,7 +232,7 @@ else
                             Los datos que cambian en cada ejecucion. Se declaran aqui con un nombre y
                             una descripcion; el valor no se fija nunca en el pipeline, se da al lanzar
                             cada ejecucion (o lo propone el planificador). El servidor lo aplica a
-                            <strong>todos los modulos</strong>: sustituye <code>@VariableMarker("clave")</code>
+                            <strong>todos los modulos</strong>: sustituye <code>@VariableLabels.Marker("clave")</code>
                             en cualquier prompt o campo de texto de la configuracion, y ademas envia la
                             lista de variables con su valor en el system prompt de cada llamada a la IA.
                         </p>
@@ -301,7 +301,7 @@ else
                                         else
                                         {
                                             <div class="variables-item-head">
-                                                <code class="variables-item-key">@VariableMarker(variable.Key)</code>
+                                                <code class="variables-item-key">@VariableLabels.Marker(variable.Key)</code>
                                                 <span class="variables-item-type" title="Como se pide el valor al lanzar la ejecucion">
                                                     @ProjectVariableTypes.Label(variable.Type)
                                                 </span>
@@ -379,363 +379,14 @@ else
                 </VariablesPanel>
 
                 <PlannerPanel>
-                    <div class="planner-panel">
-                        @if (_plannerError is not null)
-                        {
-                            <div class="alert alert-error planner-alert">@_plannerError</div>
-                        }
-                        <label class="planner-field">
-                            <span class="planner-field-label">Modelo generador</span>
-                            <select @bind="_plannerModelName" class="planner-input">
-                                <option value="">-- elige modelo --</option>
-                                @foreach (var m in _plannerModels)
-                                {
-                                    <option value="@m.ModelName">@m.DisplayName (@m.Provider)</option>
-                                }
-                            </select>
-                        </label>
-                        <label class="planner-field">
-                            <span class="planner-field-label">Tematica de las proximas ejecuciones</span>
-                            <textarea @bind="_plannerInstructions" rows="3" class="planner-input planner-textarea" placeholder="Ej.: Halloween: decoracion, disfraces y recetas para familias"></textarea>
-                        </label>
-                        <label class="planner-field">
-                            <span class="planner-field-label">Numero de temas (una ejecucion por tema)</span>
-                            <input type="number" min="1" max="50" @bind="_plannerCount" class="planner-input" />
-                        </label>
-                        <div class="planner-variables-hint">
-                            La IA buscara los mejores temas dentro de lo que pidas, distintos entre si y
-                            sin repetir los que ya estan en la cola o se han usado hace poco.
-                        </div>
-                        @if (_variables.Count > 0)
-                        {
-                            <div class="planner-variables-hint">
-                                El planificador dara valor tambien a
-                                @foreach (var v in _variables)
-                                {
-                                    <code class="planner-variables-key" title="@VariableHint(v)">@v.Key</code>
-                                }
-                                en cada ejecucion. Puedes corregirlos despues en la cola.
-                            </div>
-                        }
-                        <label class="planner-checkbox">
-                            <input type="checkbox" @bind="_plannerReplace" />
-                            <span>Reemplazar pendientes existentes</span>
-                        </label>
-                        <button class="btn btn-primary btn-sm planner-generate-btn" @onclick="GeneratePlannedPrompts" disabled="@_plannerBusy">
-                            @if (_plannerBusy)
-                            {
-                                <span class="spinner" style="width: 0.7rem; height: 0.7rem;"></span>
-                                <span>Buscando temas...</span>
-                            }
-                            else
-                            {
-                                <span>Buscar @TopicCountLabel(_plannerCount)</span>
-                            }
-                        </button>
-
-                        @{ var plannedRuns = BuildPlannedRuns(); }
-                        <div class="planner-timeline">
-                            <div class="planner-timeline-header">
-                                <strong>Ejecuciones</strong>
-                                <span class="planner-timeline-hint">@PlannedRunsHint(plannedRuns.Count)</span>
-                            </div>
-
-                            @if (plannedRuns.Count == 0)
-                            {
-                                <div class="planner-queue-empty">No hay ejecuciones futuras planificadas.</div>
-                            }
-                            else
-                            {
-                                <div class="planner-timeline-track">
-                                    @foreach (var run in plannedRuns)
-                                    {
-                                        var n = run.Index;
-                                        <button type="button"
-                                                class="planner-timeline-chip @(_openRunIndex == n ? "is-open" : "")"
-                                                title="@RunChipTitle(run)"
-                                                aria-expanded="@((_openRunIndex == n).ToString().ToLowerInvariant())"
-                                                @onclick="() => ToggleRunDetail(n)">@n</button>
-                                    }
-                                </div>
-
-                                @if (plannedRuns.FirstOrDefault(r => r.Index == _openRunIndex) is { } sel)
-                                {
-                                    <div class="planner-timeline-detail">
-                                        <div class="planner-timeline-detail-head">
-                                            <strong>Ejecucion #@sel.Index</strong>
-                                            <span class="planner-timeline-when">@RunWhenLabel(sel)</span>
-                                        </div>
-                                        @if (sel.Prompt is { } runPrompt)
-                                        {
-                                            @if (!string.IsNullOrWhiteSpace(runPrompt.Topic))
-                                            {
-                                                <div class="planner-prompt-topic">@runPrompt.Topic</div>
-                                            }
-                                            <div class="planner-prompt-content">@runPrompt.Content</div>
-                                            @if (_variables.Count > 0)
-                                            {
-                                                <div class="variables-chips">
-                                                    @foreach (var v in _variables)
-                                                    {
-                                                        <span class="variables-chip">
-                                                            <strong>@v.Key</strong>: @PromptVariableLabel(runPrompt, v)
-                                                        </span>
-                                                    }
-                                                </div>
-                                            }
-                                            <div class="planner-timeline-actions">
-                                                <button class="btn btn-success btn-xs"
-                                                        disabled="@(_executingPromptId == runPrompt.Id || _executing)"
-                                                        @onclick="() => ExecutePlannedPrompt(runPrompt.Id)">&#9654; Ejecutar ahora</button>
-                                                <button class="btn btn-ghost btn-xs btn-danger-ghost"
-                                                        @onclick="() => DeletePrompt(runPrompt.Id)">&#x2715; Quitar</button>
-                                            </div>
-                                        }
-                                        else
-                                        {
-                                            <div class="planner-queue-empty">
-                                                Esta ejecucion usara la entrada fija de la programacion, no la cola.
-                                            </div>
-                                        }
-                                    </div>
-                                }
-                            }
-                        </div>
-
-                        <div class="inspector-collapsible @(_queueOpen ? "is-open" : "")">
-                            <button type="button" class="inspector-collapsible-header"
-                                    @onclick="ToggleQueueSection"
-                                    aria-expanded="@_queueOpen.ToString().ToLowerInvariant()">
-                                <span class="inspector-collapsible-chevron">&#x25B6;</span>
-                                <span>Cola de prompts</span>
-                                <span class="inspector-collapsible-count">@_plannedPrompts.Count</span>
-                            </button>
-                            @if (_queueOpen)
-                            {
-                            <div class="inspector-collapsible-body planner-queue">
-                                <div class="planner-queue-header">
-                                    <span class="inspector-collapsible-spacer"></span>
-                                    <button class="btn btn-ghost btn-xs" @onclick="ToggleComposer"
-                                            title="Añadir una ejecucion a mano">
-                                        @(_composerOpen ? "Cerrar" : "+ Añadir")
-                                    </button>
-                                </div>
-
-                                @if (_composerOpen)
-                                {
-                                    <div class="planner-composer">
-                                        <div class="planner-composer-title">Nueva ejecucion a mano</div>
-                                        <textarea rows="3" class="planner-input planner-textarea"
-                                                  placeholder="Escribe el prompt de esta ejecucion..."
-                                                  @bind="_composerContent"></textarea>
-
-                                        @if (_variables.Count > 0)
-                                        {
-                                            <div class="planner-prompt-variables">
-                                                @foreach (var v in _variables)
-                                                {
-                                                    var key = v.Key;
-                                                    <div class="planner-prompt-variable-row">
-                                                        <span class="planner-prompt-variable-key" title="@VariableHint(v)">@key</span>
-                                                        <VariableValueInput Variable="v"
-                                                                            Value="@GetComposerVariable(key)"
-                                                                            ValueChanged="@(val => SetComposerVariable(key, val))"
-                                                                            DirectoryFolders="_directoryFolders"
-                                                                            Placeholder="@VariablePlaceholder(v)"
-                                                                            CssClass="planner-prompt-variable-input" />
-                                                    </div>
-                                                }
-                                            </div>
-                                        }
-
-                                        <div class="planner-composer-ai">
-                                            <span class="planner-composer-ai-label">
-                                                ¿No sabes que poner? Cuentale la idea a la IA y te la redacta.
-                                            </span>
-                                            <input type="text" class="planner-input"
-                                                   placeholder="Ej: un analisis del mercado de zapatillas de trail"
-                                                   @bind="_composerIdea" />
-                                            <button class="btn btn-ghost btn-xs planner-composer-ai-btn"
-                                                    disabled="@_composerDrafting"
-                                                    @onclick="DraftComposerWithAi">
-                                                @if (_composerDrafting)
-                                                {
-                                                    <span class="spinner" style="width: 0.55rem; height: 0.55rem;"></span>
-                                                    <span>Redactando...</span>
-                                                }
-                                                else
-                                                {
-                                                    <span>✨ Redactar con IA</span>
-                                                }
-                                            </button>
-                                        </div>
-
-                                        <div class="planner-composer-actions">
-                                            <button class="btn btn-primary btn-xs"
-                                                    disabled="@(_composerSaving || string.IsNullOrWhiteSpace(_composerContent))"
-                                                    @onclick="AddComposerPrompt">Añadir a la cola</button>
-                                            <button class="btn btn-success btn-xs"
-                                                    disabled="@(_composerSaving || _executing || string.IsNullOrWhiteSpace(_composerContent))"
-                                                    title="Añadir esta ejecucion y lanzarla ahora mismo"
-                                                    @onclick="AddComposerPromptAndRun">&#9654; Añadir y ejecutar</button>
-                                        </div>
-                                    </div>
-                                }
-                                @if (_plannedPrompts.Count == 0)
-                                {
-                                    <div class="planner-queue-empty">No hay prompts en cola.</div>
-                                }
-                                else
-                                {
-                                    <div class="planner-queue-list">
-                                        @for (int i = 0; i < _plannedPrompts.Count; i++)
-                                        {
-                                            var idx = i;
-                                            var p = _plannedPrompts[idx];
-                                            var statusClass = p.Status == "Used" ? "is-used" : p.Status == "Skipped" ? "is-skipped" : "is-pending";
-                                            <div class="planner-prompt-card @statusClass">
-                                                <div class="planner-prompt-toolbar">
-                                                    <span class="planner-prompt-index">#@(idx + 1)</span>
-                                                    <span class="planner-prompt-status">@p.Status</span>
-                                                    @if (p.Status == "Pending")
-                                                    {
-                                                        <button class="btn btn-success btn-xs planner-prompt-run"
-                                                                title="Ejecutar este prompt ahora"
-                                                                disabled="@(_executingPromptId == p.Id || _executing)"
-                                                                @onclick="() => ExecutePlannedPrompt(p.Id)">
-                                                            @if (_executingPromptId == p.Id)
-                                                            {
-                                                                <span class="spinner" style="width: 0.55rem; height: 0.55rem;"></span>
-                                                            }
-                                                            else
-                                                            {
-                                                                <span>&#9654; Ejecutar</span>
-                                                            }
-                                                        </button>
-                                                    }
-                                                    <div class="planner-prompt-actions @(p.Status == "Pending" ? "" : "is-pushed")">
-                                                        <button class="btn btn-ghost btn-xs" disabled="@(idx == 0)" @onclick="() => MovePrompt(idx, -1)" title="Subir">&uarr;</button>
-                                                        <button class="btn btn-ghost btn-xs" disabled="@(idx == _plannedPrompts.Count - 1)" @onclick="() => MovePrompt(idx, 1)" title="Bajar">&darr;</button>
-                                                        <button class="btn btn-ghost btn-xs btn-danger-ghost" @onclick="() => DeletePrompt(p.Id)" title="Eliminar">&#x2715;</button>
-                                                    </div>
-                                                </div>
-                                                @if (p.Status == "Pending")
-                                                {
-                                                    <input type="text" class="planner-prompt-topic-input"
-                                                           value="@p.Topic" maxlength="200" placeholder="Tema (opcional)"
-                                                           title="Titulo del tema de esta ejecucion"
-                                                           @onchange="@(e => OnPromptTopicChanged(p.Id, e.Value?.ToString() ?? string.Empty))" />
-                                                    <textarea rows="2" class="planner-prompt-editor"
-                                                              value="@p.Content"
-                                                              @onchange="@(e => OnPromptContentChanged(p.Id, e.Value?.ToString() ?? string.Empty))"></textarea>
-                                                    @if (_variables.Count > 0)
-                                                    {
-                                                        <div class="planner-prompt-variables">
-                                                            @foreach (var v in _variables)
-                                                            {
-                                                                var key = v.Key;
-                                                                var prompt = p;
-                                                                <div class="planner-prompt-variable-row">
-                                                                    <span class="planner-prompt-variable-key" title="@VariableHint(v)">@key</span>
-                                                                    <VariableValueInput Variable="v"
-                                                                                        Value="@GetPromptVariableValue(prompt, key)"
-                                                                                        ValueChanged="@(val => OnPromptVariableChanged(prompt.Id, key, val))"
-                                                                                        DirectoryFolders="_directoryFolders"
-                                                                                        Placeholder="@VariablePlaceholder(v)"
-                                                                                        CssClass="planner-prompt-variable-input" />
-                                                                </div>
-                                                            }
-                                                        </div>
-                                                    }
-                                                }
-                                                else
-                                                {
-                                                    @if (!string.IsNullOrWhiteSpace(p.Topic))
-                                                    {
-                                                        <div class="planner-prompt-topic">@p.Topic</div>
-                                                    }
-                                                    <div class="planner-prompt-content">@p.Content</div>
-                                                    @if (p.Variables is { Count: > 0 })
-                                                    {
-                                                        <div class="variables-chips">
-                                                            @foreach (var kv in p.Variables.OrderBy(k => k.Key))
-                                                            {
-                                                                <span class="variables-chip"><strong>@kv.Key</strong>: @kv.Value</span>
-                                                            }
-                                                        </div>
-                                                    }
-                                                }
-                                            </div>
-                                        }
-                                    </div>
-                                }
-                            </div>
-                            }
-                        </div>
-
-                        <div class="inspector-collapsible @(_historyOpen ? "is-open" : "")">
-                            <button type="button" class="inspector-collapsible-header"
-                                    @onclick="ToggleHistorySection"
-                                    aria-expanded="@_historyOpen.ToString().ToLowerInvariant()">
-                                <span class="inspector-collapsible-chevron">&#x25B6;</span>
-                                <span>Historial de ejecuciones</span>
-                                <span class="inspector-collapsible-count">@_executions.Count</span>
-                            </button>
-                            @if (_historyOpen)
-                            {
-                            <div class="inspector-collapsible-body planner-history">
-                                @if (_executions.Count == 0)
-                                {
-                                    <div class="planner-queue-empty">No hay ejecuciones previas.</div>
-                                }
-                                else
-                                {
-                                    <div class="planner-history-list">
-                                        @foreach (var exec in _executions.Take(HistoryPreviewCount))
-                                        {
-                                            var histStatusClass = exec.Status == "Completed" ? "is-used" : exec.Status == "Failed" ? "is-skipped" : "is-pending";
-                                            <div class="planner-prompt-card @histStatusClass planner-history-card">
-                                                <div class="planner-prompt-toolbar">
-                                                    <span class="planner-prompt-status">@exec.Status</span>
-                                                    <span class="planner-history-date">@exec.CreatedAt.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</span>
-                                                    <button class="btn btn-ghost btn-xs" title="Repetir esta ejecución"
-                                                            disabled="@_executing"
-                                                            @onclick="() => RepeatExecution(exec)">
-                                                        &#x27F3; Repetir
-                                                    </button>
-                                                </div>
-                                                <div class="planner-prompt-content">
-                                                    @(string.IsNullOrWhiteSpace(exec.UserInput) ? "(sin input)" : exec.UserInput)
-                                                </div>
-                                                @if (exec.Variables is { Count: > 0 })
-                                                {
-                                                    <div class="variables-chips">
-                                                        @foreach (var kv in exec.Variables.OrderBy(k => k.Key))
-                                                        {
-                                                            <span class="variables-chip"><strong>@kv.Key</strong>: @kv.Value</span>
-                                                        }
-                                                    </div>
-                                                }
-                                            </div>
-                                        }
-                                    </div>
-                                    <button type="button" class="inspector-collapsible-link"
-                                            style="margin-top:0.4rem;align-self:flex-start;"
-                                            @onclick="SwitchToHistoryTab">
-                                        @if (_executions.Count > HistoryPreviewCount)
-                                        {
-                                            <text>Ver todo (@_executions.Count) &rarr;</text>
-                                        }
-                                        else
-                                        {
-                                            <text>Ver todo &rarr;</text>
-                                        }
-                                    </button>
-                                }
-                            </div>
-                            }
-                        </div>
-                    </div>
+                    <ThemePlanner ProjectId="ProjectId"
+                                  Variables="_variables"
+                                  DirectoryFolders="_directoryFolders"
+                                  Executions="_executions"
+                                  Executing="_executing"
+                                  OnExecute="ExecutePlannedPrompt"
+                                  OnRepeat="RepeatExecution"
+                                  OnShowHistory="SwitchToHistoryTab" />
                 </PlannerPanel>
             </PipelineCanvas>
         </div> @* end tab-content *@
@@ -1853,12 +1504,12 @@ else
                                     {
                                         var key = c.Key;
                                         <div class="variables-form-row">
-                                            <span class="variables-form-key" title="@VariableHint(c)">@VariableMarker(key)</span>
+                                            <span class="variables-form-key" title="@VariableLabels.Hint(c)">@VariableLabels.Marker(key)</span>
                                             <VariableValueInput Variable="c"
                                                                 Value="@GetScheduleVariableValue(key)"
                                                                 ValueChanged="@(v => SetScheduleVariableValue(key, v))"
                                                                 DirectoryFolders="_directoryFolders"
-                                                                Placeholder="@VariablePlaceholder(c)" />
+                                                                Placeholder="@VariableLabels.Placeholder(c)" />
                                         </div>
                                     }
                                 </div>
@@ -2374,44 +2025,6 @@ else
     private bool _variablesSaving;
     private string? _variablesError;
     private string? _variablesMsg;
-
-    // Planner: vive en su propio panel, abierto desde la barra del canvas.
-    private List<PlannedPromptResponse> _plannedPrompts = new();
-    private List<PlannerModelOption> _plannerModels = new();
-    private string? _plannerModelName;
-    private int _plannerCount = 5;
-    private string? _plannerInstructions;
-    private bool _plannerReplace;
-    private bool _plannerBusy;
-    private string? _plannerError;
-    private Guid? _executingPromptId;
-
-    // Alta a mano de una ejecucion planificada: el formulario se rellena a mano o
-    // con la propuesta de la IA, y no se guarda nada hasta que el usuario lo anade.
-    private bool _composerOpen;
-    private string _composerContent = "";
-    private string _composerIdea = "";
-    private readonly Dictionary<string, string> _composerVariables = new(StringComparer.OrdinalIgnoreCase);
-    private bool _composerDrafting;
-    private bool _composerSaving;
-
-    // Secciones plegables del panel derecho: solo una abierta a la vez para que
-    // la cola y el historial no compitan por el alto del inspector.
-    private const int HistoryPreviewCount = 5;
-    private bool _queueOpen = true;
-    private bool _historyOpen;
-
-    private void ToggleQueueSection()
-    {
-        _queueOpen = !_queueOpen;
-        if (_queueOpen) _historyOpen = false;
-    }
-
-    private void ToggleHistorySection()
-    {
-        _historyOpen = !_historyOpen;
-        if (_historyOpen) _queueOpen = false;
-    }
 
     // Retry from module
     private Guid? _retryModuleId;
@@ -3148,21 +2761,6 @@ else
     // ── Variables del pipeline ──
 
     /// <summary>Marcador que hay que escribir en el prompt para usar la variable.</summary>
-    private static string VariableMarker(string key) => "{{" + key + "}}";
-
-    private static string VariableHint(ProjectVariableResponse c)
-    {
-        if (ProjectVariableTypes.IsFolder(c.Type))
-            return "Carpeta de la biblioteca: elige cual se envia en esta ejecucion";
-
-        return string.IsNullOrWhiteSpace(c.Description)
-            ? $"Se sustituye en los prompts de todos los modulos como {VariableMarker(c.Key)}"
-            : c.Description!;
-    }
-
-    private static string VariablePlaceholder(ProjectVariableResponse c) =>
-        string.IsNullOrWhiteSpace(c.Description) ? "(sin valor)" : c.Description!;
-
     /// <summary>Descarta los valores tecleados de variables que ya no existen.</summary>
     private void SyncVariableValues()
     {
@@ -4158,382 +3756,31 @@ else
         _ => "badge-info"
     };
 
-    // ── Planner execution mode ─────────────────────────────────────────────
+    // ── Planificador (ThemePlanner) ──
 
-    /// <summary>Carga lo que necesita el panel del planificador al abrirse.</summary>
-    private async Task LoadPlannerData()
+    /// <summary>Lanza una ejecucion de la cola. Devuelve el error si no ha llegado a arrancar.</summary>
+    private async Task<string?> ExecutePlannedPrompt(Guid promptId)
     {
-        if (_project is null) return;
-        try
-        {
-            if (_plannerModels.Count == 0)
-                _plannerModels = await Api.GetPlannerModelsAsync();
-            // El primero de la lista es el modelo actual: se preselecciona para que
-            // tanto el generador como el asistente de una ejecucion funcionen sin
-            // tener que elegir nada a mano.
-            if (string.IsNullOrWhiteSpace(_plannerModelName) && _plannerModels.Count > 0)
-                _plannerModelName = _plannerModels[0].ModelName;
-            _plannedPrompts = await Api.GetPlannedPromptsAsync(_project.Id);
-            _upcoming = await Api.GetUpcomingRunsAsync(_project.Id);
-            // Las carpetas de la biblioteca se refrescan aqui: si se han creado o
-            // renombrado en el editor, el desplegable de una variable de carpeta tiene
-            // que ofrecerlas sin recargar la pagina.
-            await ReloadDirectoryFoldersAsync();
-        }
-        catch (Exception ex) { _plannerError = $"Error de conexión: {ex.Message}"; }
-        StateHasChanged();
-    }
-
-    // ── Timeline de ejecuciones futuras ──
-
-    /// <summary>Una ejecucion futura: que prompt de la cola gastara y cuando, si se sabe.</summary>
-    private sealed record PlannedRun(int Index, PlannedPromptResponse? Prompt, DateTime? RunAtUtc);
-
-    private UpcomingRunsResponse? _upcoming;
-    private int? _openRunIndex;
-
-    private void ToggleRunDetail(int index) => _openRunIndex = _openRunIndex == index ? null : index;
-
-    /// <summary>
-    /// El plan son los prompts pendientes en el orden en que los gastara el scheduler.
-    /// La fecha solo se puede atribuir cuando hay programacion activa consumiendo la cola;
-    /// sin prompts pendientes, el timeline cae a las fechas del cron a secas.
-    /// </summary>
-    private List<PlannedRun> BuildPlannedRuns()
-    {
-        var pending = _plannedPrompts.Where(p => p.Status == "Pending").ToList();
-        var runs = _upcoming?.Runs ?? new List<UpcomingRunResponse>();
-        var queueDrivesRuns = _upcoming is { HasSchedule: true, IsEnabled: true, UsesPromptQueue: true };
-
-        if (pending.Count > 0)
-        {
-            return pending
-                .Select((p, i) => new PlannedRun(
-                    i + 1, p,
-                    queueDrivesRuns && i < runs.Count ? runs[i].RunAtUtc : null))
-                .ToList();
-        }
-
-        return runs.Select(r => new PlannedRun(r.Index, null, r.RunAtUtc)).ToList();
-    }
-
-    private string PlannedRunsHint(int count)
-    {
-        if (count == 0) return "";
-        if (_upcoming is null || !_upcoming.HasSchedule) return "sin programacion: se ejecutan a mano";
-        if (!_upcoming.IsEnabled) return "programacion pausada";
-        if (!_upcoming.UsesPromptQueue) return "la programacion no consume la cola";
-        return $"proximas {count}";
-    }
-
-    private static string RunWhenLabel(PlannedRun run) => run.RunAtUtc is { } at
-        ? at.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
-        : "sin fecha estimada";
-
-    private static string RunChipTitle(PlannedRun run)
-    {
-        var when = RunWhenLabel(run);
-        var content = run.Prompt?.Content ?? "";
-        var what = run.Prompt switch
-        {
-            null => "entrada fija de la programacion",
-            { Topic: { Length: > 0 } topic } => topic,
-            _ => content.Length <= 80 ? content : content[..80] + "...",
-        };
-        return $"#{run.Index} — {when}\n{what}";
-    }
-
-    private static string TopicCountLabel(int count) => count == 1 ? "1 tema" : $"{count} temas";
-
-    private async Task GeneratePlannedPrompts()
-    {
-        _plannerError = null;
-        if (_project is null) return;
-        if (string.IsNullOrWhiteSpace(_plannerModelName))
-        {
-            _plannerError = "Elige un modelo generador";
-            return;
-        }
-        if (string.IsNullOrWhiteSpace(_plannerInstructions))
-        {
-            _plannerError = "Escribe sobre que tematica quieres las proximas ejecuciones";
-            return;
-        }
-        if (_plannerCount < 1 || _plannerCount > 50)
-        {
-            _plannerError = "El numero de temas debe estar entre 1 y 50";
-            return;
-        }
-
-        _plannerBusy = true;
-        try
-        {
-            var (ok, _, error) = await Api.GeneratePlannedPromptsAsync(
-                _project.Id,
-                new GeneratePlannedPromptsRequest(_plannerModelName!, _plannerCount, _plannerInstructions!, _plannerReplace));
-            if (!ok) { _plannerError = error ?? "Error al generar"; return; }
-            _plannedPrompts = await Api.GetPlannedPromptsAsync(_project.Id);
-        }
-        finally { _plannerBusy = false; }
-    }
-
-    // ── Alta a mano de una ejecucion (con o sin ayuda de la IA) ────────────
-
-    private void ToggleComposer()
-    {
-        _composerOpen = !_composerOpen;
-        if (_composerOpen) _plannerError = null;
-        else ResetComposer();
-    }
-
-    private void ResetComposer()
-    {
-        _composerContent = "";
-        _composerIdea = "";
-        _composerVariables.Clear();
-    }
-
-    private string GetComposerVariable(string key) =>
-        _composerVariables.TryGetValue(key, out var value) ? value : "";
-
-    private void SetComposerVariable(string key, string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) _composerVariables.Remove(key);
-        else _composerVariables[key] = value.Trim();
-    }
-
-    /// <summary>
-    /// Le pide a la IA el prompt (y el valor de las variables) de esta ejecucion.
-    /// Lo que el usuario ya haya escrito viaja como borrador para que la IA lo pula
-    /// en vez de tirarlo, y la propuesta se queda en el formulario para revisarla.
-    /// </summary>
-    private async Task DraftComposerWithAi()
-    {
-        if (_project is null) return;
-        _plannerError = null;
-
-        if (string.IsNullOrWhiteSpace(_plannerModelName))
-        {
-            _plannerError = "Elige arriba el modelo generador para que la IA redacte la ejecucion";
-            return;
-        }
-        if (string.IsNullOrWhiteSpace(_composerIdea) && string.IsNullOrWhiteSpace(_composerContent))
-        {
-            _plannerError = "Escribe la idea de la ejecucion (o un borrador del prompt) antes de pedir ayuda";
-            return;
-        }
-
-        _composerDrafting = true;
-        try
-        {
-            var (ok, draft, error) = await Api.DraftPlannedPromptAsync(
-                _project.Id,
-                new DraftPlannedPromptRequest(
-                    _plannerModelName!, _composerIdea ?? "", _composerContent,
-                    new Dictionary<string, string>(_composerVariables)));
-
-            if (!ok || draft is null)
-            {
-                _plannerError = error ?? "La IA no devolvio ninguna propuesta";
-                return;
-            }
-
-            _composerContent = draft.Content;
-            // Los valores que el usuario habia fijado a mano se respetan: la propuesta
-            // solo rellena las variables que seguian vacias.
-            foreach (var kv in draft.Variables)
-            {
-                if (string.IsNullOrWhiteSpace(kv.Value)) continue;
-                if (_composerVariables.ContainsKey(kv.Key)) continue;
-                _composerVariables[kv.Key] = kv.Value;
-            }
-        }
-        catch (Exception ex) { _plannerError = $"Error de conexion: {ex.Message}"; }
-        finally { _composerDrafting = false; }
-    }
-
-    /// <summary>Guarda la ejecucion escrita en el formulario al final de la cola.</summary>
-    private async Task<PlannedPromptResponse?> SaveComposerPrompt()
-    {
-        if (_project is null) return null;
-        if (string.IsNullOrWhiteSpace(_composerContent))
-        {
-            _plannerError = "Escribe el prompt de la ejecucion";
-            return null;
-        }
-
-        _plannerError = null;
-        _composerSaving = true;
-        try
-        {
-            var (ok, item, error) = await Api.CreatePlannedPromptAsync(
-                _project.Id, _composerContent.Trim(),
-                _composerVariables.Count == 0 ? null : new Dictionary<string, string>(_composerVariables));
-
-            if (!ok || item is null)
-            {
-                _plannerError = error ?? "No se pudo anadir la ejecucion";
-                return null;
-            }
-
-            _plannedPrompts.Add(item);
-            ResetComposer();
-            return item;
-        }
-        catch (Exception ex)
-        {
-            _plannerError = $"Error de conexion: {ex.Message}";
-            return null;
-        }
-        finally { _composerSaving = false; }
-    }
-
-    private async Task AddComposerPrompt()
-    {
-        var item = await SaveComposerPrompt();
-        if (item is not null) _composerOpen = false;
-    }
-
-    /// <summary>Anade la ejecucion y la lanza en el momento, sin esperar al cron.</summary>
-    private async Task AddComposerPromptAndRun()
-    {
-        var item = await SaveComposerPrompt();
-        if (item is null) return;
-        _composerOpen = false;
-        await ExecutePlannedPrompt(item.Id);
-    }
-
-    private async Task DeletePrompt(Guid promptId)
-    {
-        if (_project is null) return;
-        var (ok, _) = await Api.DeletePlannedPromptAsync(_project.Id, promptId);
-        if (ok) _plannedPrompts = _plannedPrompts.Where(p => p.Id != promptId).ToList();
-    }
-
-    private async Task OnPromptContentChanged(Guid promptId, string newContent)
-    {
-        if (_project is null) return;
-        var current = _plannedPrompts.FirstOrDefault(p => p.Id == promptId);
-        var (ok, item, _) = await Api.UpdatePlannedPromptAsync(
-            _project.Id, promptId, newContent, current?.Variables);
-        if (ok && item is not null)
-        {
-            var idx = _plannedPrompts.FindIndex(p => p.Id == promptId);
-            if (idx >= 0) _plannedPrompts[idx] = item;
-        }
-    }
-
-    /// <summary>Renombra el tema de una ejecucion pendiente; vacio lo deja sin tema.</summary>
-    private async Task OnPromptTopicChanged(Guid promptId, string newTopic)
-    {
-        if (_project is null) return;
-        var current = _plannedPrompts.FirstOrDefault(p => p.Id == promptId);
-        if (current is null) return;
-
-        var (ok, item, error) = await Api.UpdatePlannedPromptAsync(
-            _project.Id, promptId, current.Content, current.Variables, newTopic.Trim());
-        if (ok && item is not null)
-        {
-            var idx = _plannedPrompts.FindIndex(p => p.Id == promptId);
-            if (idx >= 0) _plannedPrompts[idx] = item;
-        }
-        else _plannerError = error;
-    }
-
-    /// <summary>Valor de una variable en un prompt de la cola (busqueda sin distinguir mayusculas).</summary>
-    private static string GetPromptVariableValue(PlannedPromptResponse prompt, string key)
-    {
-        if (prompt.Variables is null) return "";
-        foreach (var kv in prompt.Variables)
-        {
-            if (string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase)) return kv.Value;
-        }
-        return "";
-    }
-
-    /// <summary>Lo que se muestra en el timeline: el valor que trae el prompt planificado
-    /// o el aviso de que esa ejecucion correra sin valor para la variable.</summary>
-    private string PromptVariableLabel(PlannedPromptResponse prompt, ProjectVariableResponse variable)
-    {
-        var value = GetPromptVariableValue(prompt, variable.Key);
-        return string.IsNullOrWhiteSpace(value) ? "(sin valor)" : value;
-    }
-
-    /// <summary>Guarda el valor que el usuario corrige sobre lo que propuso el planificador.</summary>
-    private async Task OnPromptVariableChanged(Guid promptId, string key, string? value)
-    {
-        if (_project is null) return;
-
-        var current = _plannedPrompts.FirstOrDefault(p => p.Id == promptId);
-        if (current is null) return;
-
-        var values = current.Variables is null
-            ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            : new Dictionary<string, string>(current.Variables, StringComparer.OrdinalIgnoreCase);
-
-        if (string.IsNullOrWhiteSpace(value)) values.Remove(key);
-        else values[key] = value.Trim();
-
-        var (ok, item, error) = await Api.UpdatePlannedPromptAsync(
-            _project.Id, promptId, current.Content, values);
-        if (ok && item is not null)
-        {
-            var idx = _plannedPrompts.FindIndex(p => p.Id == promptId);
-            if (idx >= 0) _plannedPrompts[idx] = item;
-        }
-        else _plannerError = error;
-    }
-
-    private async Task ExecutePlannedPrompt(Guid promptId)
-    {
-        if (_project is null) return;
-        _plannerError = null;
         _execError = null;
         _result = null;
         _logEntries.Clear();
         _realtimeStepStatuses.Clear();
         _executing = true;
-        _executingPromptId = promptId;
         _activeTab = "pipeline";
         StateHasChanged();
+
+        string? failure;
         try
         {
-            var (ok, item, error) = await Api.ExecutePlannedPromptAsync(_project.Id, promptId);
-            if (!ok)
-            {
-                _plannerError = error ?? "Error al ejecutar el prompt";
-                _executing = false;
-                return;
-            }
-            if (item is not null)
-            {
-                var idx = _plannedPrompts.FindIndex(p => p.Id == promptId);
-                if (idx >= 0) _plannedPrompts[idx] = item;
-            }
-            StartPolling();
+            var (ok, _, error) = await Api.ExecutePlannedPromptAsync(ProjectId, promptId);
+            failure = ok ? null : error ?? "Error al ejecutar el prompt";
         }
-        catch (Exception ex)
-        {
-            _plannerError = $"Error de conexion: {ex.Message}";
-            _executing = false;
-        }
-        finally
-        {
-            _executingPromptId = null;
-        }
-    }
+        catch (Exception ex) { failure = $"Error de conexion: {ex.Message}"; }
 
-    private async Task MovePrompt(int index, int delta)
-    {
-        if (_project is null) return;
-        var newIndex = index + delta;
-        if (newIndex < 0 || newIndex >= _plannedPrompts.Count) return;
-        var item = _plannedPrompts[index];
-        _plannedPrompts.RemoveAt(index);
-        _plannedPrompts.Insert(newIndex, item);
-        var ids = _plannedPrompts.Select(p => p.Id).ToList();
-        var (ok, list, _) = await Api.ReorderPlannedPromptsAsync(_project.Id, ids);
-        if (ok && list is not null) _plannedPrompts = list;
+        if (failure is null) StartPolling();
+        else _executing = false;
+        StateHasChanged();
+        return failure;
     }
 
     public async ValueTask DisposeAsync()
