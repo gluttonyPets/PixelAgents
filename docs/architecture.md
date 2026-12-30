@@ -36,6 +36,7 @@ ASP.NET Core Minimal API (:5000)
   |-- StaleInteractionResumeService (hosted service, 1 vez al dia reanuda ejecuciones huerfanas en WaitingForInput)
   |-- TriggerBackgroundService  (hosted service, pipelines de tipo Trigger)
   |-- AgentSchedulerBackgroundService (hosted service, despierta a los agentes; ver AGENTES.md)
+  |-- ProviderAccountBackgroundService (hosted service, saldo y estado de las cuentas; ver SALDO_PROVEEDORES.md)
   v
 PostgreSQL :5432 (Docker interno) / :5433 (host)
 ```
@@ -1370,6 +1371,7 @@ solo colgaban de ellas, en cascada. Detalles que importan:
 |--------------|---------------------------------------------------|--------------------------------------------------|
 | Auth         | `POST /api/auth/register|login|logout`            | Cookie-based; `GET /api/auth/me`                 |
 | ApiKeys      | `GET|POST|PUT|DELETE /api/apikeys`                | Credenciales por proveedor, almacenadas por tenant |
+| Saldo        | `GET /api/provider-accounts`, `POST /api/provider-accounts/check` | Estado guardado de cada cuenta / preguntar ahora a los proveedores; ver `SALDO_PROVEEDORES.md` |
 | Rules        | `GET|POST|PUT|DELETE /api/rules`                  | Reglas obligatorias inyectadas en cada ejecucion  |
 |              | `GET|POST|DELETE /api/rule-exceptions`            | Excepciones por modulo del catalogo: ese `AiModule` deja de recibir la regla (`RuleKey` = clave de constante o `tenant:GUID`) |
 | Modules      | `GET|POST|PUT|DELETE /api/modules`                | Definiciones de modulos reutilizables + archivos  |

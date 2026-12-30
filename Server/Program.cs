@@ -119,6 +119,10 @@ builder.Services.AddSingleton<Server.Services.Agents.AgentRuntime>();
 builder.Services.AddSingleton<Server.Services.Agents.AgentBotDirectory>();
 builder.Services.AddScoped<Server.Services.Agents.AgentTelegramRouter>();
 builder.Services.AddHostedService<Server.Services.Agents.AgentSchedulerBackgroundService>();
+// --- Saldo y estado de las cuentas de los proveedores (docs/SALDO_PROVEEDORES.md) ---
+builder.Services.AddSingleton<Server.Services.ProviderAccounts.ProviderAccountChecker>();
+builder.Services.AddSingleton<Server.Services.ProviderAccounts.ProviderAccountService>();
+builder.Services.AddHostedService<Server.Services.ProviderAccounts.ProviderAccountBackgroundService>();
 builder.Services.AddTransient<IPipelineExecutor, GraphPipelineExecutor>();
 builder.Services.AddScoped<IPromptPlannerService, PromptPlannerService>();
 builder.Services.AddScoped<ThemeEngineService>();
@@ -542,7 +546,11 @@ app.MapPut("/api/apikeys/{id}", async (
 
     key.Name = req.Name;
     key.ProviderType = req.ProviderType;
-    if (req.Key is not null) key.EncryptedKey = req.Key;
+    if (req.Key is not null)
+    {
+        key.EncryptedKey = req.Key;
+        await Server.Services.ProviderAccounts.ProviderAccountService.ForgetAsync(db, id);
+    }
     key.UpdatedAt = DateTime.UtcNow;
 
     await db.SaveChangesAsync();
@@ -4569,7 +4577,10 @@ app.MapPut("/api/social-connections/{id:guid}", async (
     conn.ChannelId = req.ChannelId.Trim();
     conn.ChannelName = req.ChannelName;
     if (!string.IsNullOrWhiteSpace(req.ApiKey))
+    {
         conn.ApiKey = req.ApiKey.Trim();
+        await Server.Services.ProviderAccounts.ProviderAccountService.ForgetAsync(db, id);
+    }
     conn.UpdatedAt = DateTime.UtcNow;
 
     await db.SaveChangesAsync();
@@ -5025,6 +5036,7 @@ app.MapPost("/api/webhooks/telegram", async (
 });
 
 Server.Endpoints.AgentEndpoints.Map(app);
+Server.Endpoints.ProviderAccountEndpoints.Map(app);
 
 app.MapHub<ExecutionHub>("/hubs/execution");
 

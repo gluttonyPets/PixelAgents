@@ -1,0 +1,63 @@
+@* Saldo y estado de la cuenta que hay detras de una credencial. *@
+@if (Account is null)
+{
+    <span class="text-muted" title="Este proveedor no se comprueba">—</span>
+}
+else
+{
+    <div class="account-status">
+        <span class="account-state account-state-@(Account.State ?? "pending")" title="@Tooltip">@Label</span>
+        @if (Account.Remaining is { } remaining)
+        {
+            <span class="account-balance">
+                @Number(remaining)@(Account.Limit is { } limit ? $" / {Number(limit)}" : "") @Account.Unit
+            </span>
+        }
+        @if (Account.RenewsAt is { } renews)
+        {
+            <span class="account-note">Renueva el @renews.ToLocalTime().ToString("dd/MM/yyyy")</span>
+        }
+        @if (Account.Spend30Days is > 0 and var spend)
+        {
+            <span class="account-note" title="Coste estimado de los pasos de pipeline hechos con esta clave. No incluye lo que gastes fuera de PixelAgents.">
+                Gasto 30 dias: ~@spend.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) $
+            </span>
+        }
+        @if (Account.State == "unknown")
+        {
+            <span class="account-note">@Account.Message</span>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public ProviderAccountResponse? Account { get; set; }
+
+    private string Label => Account?.State switch
+    {
+        "ok" => Account.Remaining is null ? "Activa" : "Con saldo",
+        "low" => "Queda poco",
+        "depleted" => "Sin saldo",
+        "expired" => "Caducada",
+        "unknown" => "Sin comprobar",
+        _ => "Pendiente",
+    };
+
+    private string Tooltip
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (Account!.Message is { } message) parts.Add(message);
+            else if (Account.State == "ok" && Account.Remaining is null)
+                parts.Add("La clave funciona. Este proveedor no informa del saldo restante.");
+            if (Account.Plan is { } plan) parts.Add($"Plan: {plan}");
+            if (Account.CheckedAt is { } at) parts.Add($"Comprobado el {at.ToLocalTime():dd/MM/yyyy HH:mm}");
+            return string.Join("\n", parts);
+        }
+    }
+
+    private static string Number(long n) => n.ToString("#,0", Culture);
+
+    private static readonly System.Globalization.NumberFormatInfo Culture = new() { NumberGroupSeparator = "." };
+}

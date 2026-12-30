@@ -127,6 +127,23 @@ public class ApiClient
         await SendAsync(HttpMethod.Delete, $"/api/apikeys/{id}");
     }
 
+    // ── Saldo y estado de las cuentas ──
+
+    /// <summary>Ultimo estado conocido de cada cuenta; null si no se ha podido leer.</summary>
+    public Task<List<ProviderAccountResponse>?> GetProviderAccountsAsync() =>
+        ReadProviderAccountsAsync(HttpMethod.Get, "/api/provider-accounts");
+
+    /// <summary>Pregunta ahora a los proveedores y devuelve el estado nuevo.</summary>
+    public Task<List<ProviderAccountResponse>?> CheckProviderAccountsAsync() =>
+        ReadProviderAccountsAsync(HttpMethod.Post, "/api/provider-accounts/check");
+
+    private async Task<List<ProviderAccountResponse>?> ReadProviderAccountsAsync(HttpMethod method, string url)
+    {
+        var resp = await SendAsync(method, url);
+        if (!resp.IsSuccessStatusCode) return null;
+        return await resp.Content.ReadFromJsonAsync<List<ProviderAccountResponse>>();
+    }
+
     // ── Rules ──
 
     /// <summary>

@@ -299,7 +299,7 @@ namespace Server.Endpoints
 
         // ─────────────────────────── helpers ───────────────────────────
 
-        private static async Task<string?> TenantAsync(HttpContext ctx, UserManager<ApplicationUser> um)
+        internal static async Task<string?> TenantAsync(HttpContext ctx, UserManager<ApplicationUser> um)
         {
             var user = await um.GetUserAsync(ctx.User);
             if (user is null) return null;

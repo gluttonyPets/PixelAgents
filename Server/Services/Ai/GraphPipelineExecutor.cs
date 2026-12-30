@@ -7,6 +7,7 @@ using Server.Hubs;
 using Server.Models;
 using Server.Services.Ai.Handlers;
 using Server.Services.Instagram;
+using Server.Services.ProviderAccounts;
 using Server.Services.Telegram;
 
 namespace Server.Services.Ai;
@@ -26,6 +27,7 @@ public class GraphPipelineExecutor : IPipelineExecutor
     private readonly BufferImagePoolService _bufferPool;
     private readonly IConfiguration _configuration;
     private readonly IAiProviderRegistry _registry;
+    private readonly ProviderAccountService _accounts;
     private readonly string _mediaRoot;
     private IExecutionLogger _logger;
 
@@ -41,8 +43,10 @@ public class GraphPipelineExecutor : IPipelineExecutor
         BufferImagePoolService bufferPool,
         IConfiguration configuration,
         IWebHostEnvironment env,
-        IAiProviderRegistry registry)
+        IAiProviderRegistry registry,
+        ProviderAccountService accounts)
     {
+        _accounts = accounts;
         _handlers = handlers.ToDictionary(h => h.ModuleType, StringComparer.OrdinalIgnoreCase);
         _baseLogger = logger;
         _logger = logger;
@@ -838,8 +842,9 @@ public class GraphPipelineExecutor : IPipelineExecutor
             {
                 result = await completedTask;
             }
-            catch (TransientProviderException)
+            catch (TransientProviderException ex)
             {
+                await ReportAccountFailureAsync(completedNode, ex.Message, tenantDbName);
                 throw; // propagate so the scheduler can reschedule
             }
             catch (OperationCanceledException)
@@ -1145,6 +1150,8 @@ public class GraphPipelineExecutor : IPipelineExecutor
             await _logger.LogAsync(projectId, executionId, "error",
                 $"Error publicando via Buffer: {bufferResult.Error}",
                 node.ModuleId, stepName);
+            await _accounts.ReportFailureAsync(
+                ctx.TenantDbName, connection.Id, ProviderAccountChecker.Buffer, bufferResult.Error);
             return ModuleResult.Failed($"Error Buffer: {bufferResult.Error}");
         }
 
@@ -1577,11 +1584,16 @@ public class GraphPipelineExecutor : IPipelineExecutor
         step.CompletedAt = DateTime.UtcNow;
         graph.CascadeFailure(node);
         await db.SaveChangesAsync(ct);
+        await ReportAccountFailureAsync(node, step.ErrorMessage, tenantDbName);
         await _logger.LogStepProgressAsync(project.Id, node.ModuleId, "Failed");
         await _logger.LogAsync(project.Id, execution.Id, "error", step.ErrorMessage,
             node.ModuleId,
             node.ProjectModule.StepName ?? node.AiModule.Name);
     }
+
+    /// <summary>Si el modulo ha fallado por la cuenta (sin saldo, clave caducada), levanta el aviso.</summary>
+    private Task ReportAccountFailureAsync(ModuleNode node, string? error, string tenantDbName) =>
+        _accounts.ReportFailureAsync(tenantDbName, node.AiModule.ApiKeyId, node.AiModule.ProviderType, error);
 
     private async Task FinalizeGraphAsync(
         ExecutionGraph graph,

@@ -574,6 +574,18 @@ namespace Server.Services
                     ""Value"" text,
                     ""UpdatedAt"" timestamp with time zone NOT NULL
                 )", log);
+            RunSafe(ctx, @"
+                CREATE TABLE IF NOT EXISTS ""ProviderAccountStatuses"" (
+                    ""SourceId"" uuid NOT NULL PRIMARY KEY,
+                    ""State"" varchar(20) NOT NULL,
+                    ""Message"" text,
+                    ""Remaining"" bigint,
+                    ""Limit"" bigint,
+                    ""Unit"" varchar(50),
+                    ""Plan"" varchar(100),
+                    ""RenewsAt"" timestamp with time zone,
+                    ""CheckedAt"" timestamp with time zone NOT NULL
+                )", log);
         }
 
         private static void RunSafe(UserDbContext ctx, string sql, ILogger? log = null)

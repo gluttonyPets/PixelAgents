@@ -612,6 +612,9 @@ Gestion de claves por tenant:
 - crear, listar, obtener, actualizar y eliminar en `/api/apikeys`.
 - las respuestas no exponen el secreto completo; el flujo normal usa las claves
   desde modulos.
+- `GET /api/provider-accounts` y `POST /api/provider-accounts/check`: saldo y estado
+  de la cuenta de cada clave, con aviso en la app si se queda sin saldo o caduca
+  (ver `docs/SALDO_PROVEEDORES.md`).
 
 ### Reglas
 
