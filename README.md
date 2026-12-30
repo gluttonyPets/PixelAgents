@@ -612,8 +612,10 @@ Gestion de claves por tenant:
 - las respuestas no exponen el secreto completo; el flujo normal usa las claves
   desde modulos.
 - `GET /api/provider-accounts` y `POST /api/provider-accounts/check`: saldo y estado
-  de la cuenta de cada clave, con aviso en la app si se queda sin saldo o caduca
-  (ver `docs/SALDO_PROVEEDORES.md`).
+  de la cuenta de cada clave, con aviso en la app si esta sin saldo o caducada y la
+  necesita un pipeline programado (ver `docs/SALDO_PROVEEDORES.md`).
+- `GET /api/usage`: tokens, llamadas y gasto estimado por proveedor, modelo, dia y
+  pipeline; es la pagina Uso (ver `docs/USO_Y_COSTES.md`).
 
 ### Reglas
 

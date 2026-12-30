@@ -39,19 +39,24 @@ namespace Server.Services.ProviderAccounts
             var statuses = await db.ProviderAccountStatuses.AsNoTracking().ToDictionaryAsync(s => s.SourceId, ct);
 
             var since = DateTime.UtcNow.AddDays(-SpendDays);
-            var spend = await db.StepExecutions
-                .Where(s => s.CreatedAt >= since && s.EstimatedCost > 0 && s.ProjectModule.AiModule.ApiKeyId != null)
-                .GroupBy(s => s.ProjectModule.AiModule.ApiKeyId!.Value)
-                .Select(g => new { g.Key, Total = g.Sum(s => s.EstimatedCost) })
+            var spend = await db.AiUsageRecords
+                .Where(r => r.CreatedAt >= since && r.ApiKeyId != null)
+                .GroupBy(r => r.ApiKeyId!.Value)
+                .Select(g => new { g.Key, Total = g.Sum(r => r.Cost) })
                 .ToDictionaryAsync(x => x.Key, x => x.Total, ct);
+
+            // Solo hace falta saber quien usa cada cuenta si hay alguna con problemas.
+            var scheduled = statuses.Values.Any(s => ProviderAccountState.IsAlert(s.State))
+                ? await ScheduledAccounts.LoadAsync(db, ct) : [];
 
             return sources.Select(s =>
             {
                 var status = statuses.GetValueOrDefault(s.Id);
+                var uses = ProviderAccountState.IsAlert(status?.State) ? scheduled.GetValueOrDefault(s.Id) ?? [] : [];
                 return new ProviderAccountResponse(s.Id, s.Type, s.Name, s.Provider,
-                    status?.State, ProviderAccountState.IsAlert(status?.State), status?.Message,
+                    status?.State, ProviderAccountState.Blocks(status?.State) && uses.Count > 0, status?.Message,
                     status?.Remaining, status?.Limit, status?.Unit, status?.Plan, status?.RenewsAt, status?.CheckedAt,
-                    s.Type == ApiKeySource ? spend.GetValueOrDefault(s.Id) : null);
+                    s.Type == ApiKeySource ? spend.GetValueOrDefault(s.Id) : null, uses);
             }).ToList();
         }
 

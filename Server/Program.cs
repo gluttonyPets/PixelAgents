@@ -9,6 +9,7 @@ using Server.Services;
 using Server.Services.Ai;
 using Server.Services.Ai.Handlers;
 using Server.Hubs;
+using Server.Services.Usage;
 
 var builder = WebApplication.CreateBuilder(args);
 const long MaxModuleUploadSize = 512L * 1024 * 1024;
@@ -70,6 +71,7 @@ builder.Services.AddSingleton<IAiProvider, LeonardoProvider>();
 builder.Services.AddSingleton<IAiProvider, GeminiProvider>();
 builder.Services.AddSingleton<IAiProvider, GrokProvider>();
 builder.Services.AddSingleton<IAiProvider, ElevenLabsProvider>();
+builder.Services.AddSingleton<AiUsageRecorder>();
 builder.Services.AddSingleton<IAiProviderRegistry, AiProviderRegistry>();
 builder.Services.AddTransient<IModuleHandler, StartModuleHandler>();
 builder.Services.AddTransient<IModuleHandler, StaticTextModuleHandler>();
@@ -1006,8 +1008,8 @@ app.MapDelete("/api/modules/{id}", async (
 
 // Demostracion de una voz de texto a voz: una frase corta con la voz, el modelo y
 // la API key del formulario, para elegir la voz de oido antes de guardar. Vale para
-// cualquier proveedor de Audio (el del modelo). No es una ejecucion del pipeline (no
-// se guarda ni se anota coste), pero el proveedor la factura: centimos o menos.
+// cualquier proveedor de Audio (el del modelo). No es una ejecucion del pipeline (el
+// audio no se guarda), pero el proveedor la factura y por eso se apunta en Uso.
 app.MapPost("/api/voice-preview", async (
     VoicePreviewRequest req, HttpContext ctx,
     UserManager<ApplicationUser> um, ITenantDbContextFactory factory,
@@ -1028,6 +1030,7 @@ app.MapPost("/api/voice-preview", async (
     var provider = registry.GetProvider(model.Provider);
     if (provider is null) return Results.BadRequest(new { error = $"Proveedor '{model.Provider}' no disponible" });
 
+    using var usage = AiUsageScope.Begin(db, AiUsageSource.VoicePreview);
     AiResult result;
     try
     {
@@ -5037,6 +5040,7 @@ app.MapPost("/api/webhooks/telegram", async (
 
 Server.Endpoints.AgentEndpoints.Map(app);
 Server.Endpoints.ProviderAccountEndpoints.Map(app);
+Server.Endpoints.UsageEndpoints.Map(app);
 
 app.MapHub<ExecutionHub>("/hubs/execution");
 

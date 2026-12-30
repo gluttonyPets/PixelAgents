@@ -17,9 +17,9 @@ else
         {
             <span class="account-note">Renueva el @renews.ToLocalTime().ToString("dd/MM/yyyy")</span>
         }
-        @if (Account.Spend30Days is > 0 and var spend)
+        @if (ShowSpend && Account.Spend30Days is > 0 and var spend)
         {
-            <span class="account-note" title="Coste estimado de los pasos de pipeline hechos con esta clave. No incluye lo que gastes fuera de PixelAgents.">
+            <span class="account-note" title="Coste estimado de las llamadas hechas con esta clave. No incluye lo que gastes fuera de PixelAgents.">
                 Gasto 30 dias: ~@spend.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) $
             </span>
         }
@@ -32,6 +32,7 @@ else
 
 @code {
     [Parameter] public ProviderAccountResponse? Account { get; set; }
+    [Parameter] public bool ShowSpend { get; set; } = true;
 
     private string Label => Account?.State switch
     {

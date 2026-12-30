@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Server.Data;
 using Server.Models;
+using Server.Services.Usage;
 
 namespace Server.Services.Ai
 {
@@ -101,7 +102,7 @@ namespace Server.Services.Ai
             if (setup.Error is not null) return new(false, new(), setup.Error);
 
             var prompt = BuildQuestionsPrompt(NormalizeKind(targetKind), description);
-            var (ok, raw, err) = await RunAsync(setup.Provider!, setup.ModelName!, setup.ApiKey!, prompt, 1200, ct);
+            var (ok, raw, err) = await RunAsync(db, setup.Provider!, setup.ModelName!, setup.ApiKey!, prompt, 1200, ct);
             if (!ok) return new(false, new(), err);
 
             var questions = ParseStringArray(raw, "questions", max: 6);
@@ -122,7 +123,7 @@ namespace Server.Services.Ai
             if (setup.Error is not null) return new(false, null, setup.Error);
 
             var prompt = BuildComposePrompt(NormalizeKind(targetKind), description, answers);
-            var (ok, raw, err) = await RunAsync(setup.Provider!, setup.ModelName!, setup.ApiKey!, prompt, 2500, ct);
+            var (ok, raw, err) = await RunAsync(db, setup.Provider!, setup.ModelName!, setup.ApiKey!, prompt, 2500, ct);
             if (!ok) return new(false, null, err);
 
             var cleaned = StripCodeFences(raw).Trim();
@@ -144,7 +145,7 @@ namespace Server.Services.Ai
 
             var rulesBlock = await LoadActiveRulesTextAsync(db, ct);
             var prompt = BuildAddPrompt(NormalizeKind(targetKind), currentPrompt ?? "", addition, rulesBlock);
-            var (ok, raw, err) = await RunAsync(setup.Provider!, setup.ModelName!, setup.ApiKey!, prompt, 3200, ct);
+            var (ok, raw, err) = await RunAsync(db, setup.Provider!, setup.ModelName!, setup.ApiKey!, prompt, 3200, ct);
             if (!ok) return new(false, null, new(), err);
 
             var (updated, warnings) = ParseAddOutput(raw);
@@ -201,7 +202,7 @@ namespace Server.Services.Ai
         }
 
         private async Task<(bool Ok, string Raw, string? Error)> RunAsync(
-            IAiProvider provider, string modelName, string apiKey, string input, int maxTokens, CancellationToken ct)
+            UserDbContext db, IAiProvider provider, string modelName, string apiKey, string input, int maxTokens, CancellationToken ct)
         {
             var aiContext = new AiExecutionContext
             {
@@ -213,6 +214,7 @@ namespace Server.Services.Ai
                 CancellationToken = ct,
             };
 
+            using var usage = AiUsageScope.Begin(db, AiUsageSource.PromptAssistant);
             try
             {
                 var result = await provider.ExecuteAsync(aiContext);

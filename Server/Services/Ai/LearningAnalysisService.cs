@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Server.Data;
 using Server.Models;
 using Server.Services;
+using Server.Services.Usage;
 
 namespace Server.Services.Ai
 {
@@ -159,6 +160,7 @@ namespace Server.Services.Ai
                     CancellationToken = ct,
                 };
 
+                using var usage = AiUsageScope.Begin(db, AiUsageSource.Learning, project.Id);
                 AiResult result;
                 try
                 {

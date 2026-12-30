@@ -25,7 +25,25 @@ public record ApiKeyResponse(Guid Id, string Name, string ProviderType, DateTime
 /// <summary>Estado de la cuenta de una credencial. State es null si aun no se ha comprobado.</summary>
 public record ProviderAccountResponse(Guid SourceId, string SourceType, string Name, string Provider,
     string? State, bool IsAlert, string? Message, long? Remaining, long? Limit, string? Unit, string? Plan,
-    DateTime? RenewsAt, DateTime? CheckedAt, decimal? Spend30Days);
+    DateTime? RenewsAt, DateTime? CheckedAt, decimal? Spend30Days, List<ScheduledUse> ScheduledUses);
+
+/// <summary>Pipeline programado que va a usar una credencial.</summary>
+public record ScheduledUse(Guid ProjectId, string ProjectName, DateTime NextRunAt);
+
+// ── Uso ──
+public record UsageTotals(int Calls, int Failed, long InputTokens, long OutputTokens, long CachedInputTokens,
+    int Images, long Characters, decimal VideoSeconds, int WebSearches, decimal Cost);
+public record UsageKey(Guid? ApiKeyId, string? Name, UsageTotals Totals);
+public record UsageProvider(string Provider, UsageTotals Totals, int Models, List<UsageKey> Keys);
+public record UsageModel(string Provider, string Model, string? DisplayName, string Kind, UsageTotals Totals);
+public record UsageDay(DateOnly Day, UsageTotals Totals, Dictionary<string, decimal> CostByProvider);
+/// <summary>Name es null si el pipeline ya no existe.</summary>
+public record UsagePipeline(Guid? ProjectId, string? Name, UsageTotals Totals);
+public record UsageOrigin(string Source, UsageTotals Totals);
+/// <summary>Previous es el mismo numero de dias justo antes; Since, la fecha del primer registro.</summary>
+public record UsageReport(DateOnly From, DateOnly To, DateTime? Since, UsageTotals Totals, UsageTotals Previous,
+    List<UsageProvider> Providers, List<UsageModel> Models, List<UsageDay> Days, List<UsagePipeline> Pipelines,
+    List<UsageOrigin> Origins);
 
 /// <summary>
 /// Estado de un modelo del catalogo. <paramref name="Status"/> es "active",

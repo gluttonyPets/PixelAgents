@@ -8896,3 +8896,45 @@ td.cell-actions .icon-btn { margin-left: 0.15rem; }
 .account-state-expired { background: rgba(244, 67, 54, 0.15); color: var(--danger); }
 .account-balance { font-size: 0.8rem; white-space: nowrap; }
 .account-note { font-size: 0.72rem; color: var(--text-muted); }
+
+/* ─── Uso ─────────────── */
+.usage-body { transition: opacity 0.15s; }
+.usage-body.is-loading { opacity: 0.55; }
+.usage-title { font-size: 1rem; font-weight: 600; margin: 1.6rem 0 0.7rem; }
+.usage-chart-head { align-items: center; justify-content: space-between; }
+.usage-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.6rem; }
+.usage-axis { display: flex; flex-direction: column; justify-content: space-between; height: calc(180px + 1em); margin: -0.5em 0; font-size: 0.7rem; line-height: 1; color: var(--text-muted); text-align: right; font-variant-numeric: tabular-nums; }
+.usage-columns { display: flex; height: 180px; border-bottom: 1px solid var(--border-strong); background: linear-gradient(var(--border), var(--border)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--border), var(--border)) 0 50% / 100% 1px no-repeat; }
+.usage-column { position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; justify-content: center; padding: 0 1px; outline: none; }
+.usage-bar { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--accent); }
+.usage-column:hover, .usage-column:focus-visible { background: rgba(255, 255, 255, 0.04); }
+.usage-column:hover .usage-bar, .usage-column:focus-visible .usage-bar { background: #8b83ff; }
+.usage-tip { display: none; position: absolute; top: 0; left: 100%; z-index: 20; min-width: 190px; padding: 0.6rem 0.75rem; border-radius: 10px; background: var(--bg-elevated); border: 1px solid var(--border-strong); box-shadow: var(--shadow-md); font-size: 0.75rem; pointer-events: none; }
+.usage-column.is-right .usage-tip { left: auto; right: 100%; }
+.usage-column:hover .usage-tip, .usage-column:focus-visible .usage-tip { display: flex; flex-direction: column; gap: 0.2rem; }
+.usage-tip strong { font-size: 1rem; }
+.usage-tip-date { color: var(--text-muted); }
+.usage-tip-row { display: flex; align-items: center; gap: 0.4rem; color: var(--text-muted); }
+.usage-tip-row i { width: 10px; height: 2px; border-radius: 1px; }
+.usage-tip-row b { margin-left: auto; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.usage-days { grid-column: 2; display: flex; justify-content: space-between; margin-top: 0.4rem; font-size: 0.7rem; color: var(--text-muted); }
+.usage-providers { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1rem; }
+.usage-provider-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.8rem; }
+.usage-provider-head h4 { font-size: 0.95rem; font-weight: 600; }
+.usage-provider-head strong { margin-left: auto; font-size: 1.1rem; }
+.usage-facts > div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.2rem 0; font-size: 0.82rem; }
+.usage-facts dt { color: var(--text-muted); }
+.usage-facts dd { text-align: right; font-variant-numeric: tabular-nums; }
+.usage-keys { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.8rem; padding-top: 0.8rem; border-top: 1px solid var(--border); }
+.usage-keys:empty { display: none; }
+.usage-key { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.82rem; }
+.usage-key .account-status { align-items: flex-end; text-align: right; }
+.usage-key-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.usage-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.usage-model { display: inline-flex; align-items: center; gap: 0.45rem; white-space: nowrap; }
+.usage-split { align-items: start; }
+.usage-split > div { min-width: 0; }
+.usage-body a { color: #a5a0ff; text-decoration: none; }
+.usage-body a:hover { text-decoration: underline; }
+.usage-body .stat-tile > div > span { white-space: normal; }
+.usage-more { margin-top: 0.6rem; }

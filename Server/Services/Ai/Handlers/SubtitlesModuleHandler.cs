@@ -1,4 +1,5 @@
 using Server.Models;
+using Server.Services.Usage;
 
 namespace Server.Services.Ai.Handlers;
 
@@ -24,7 +25,13 @@ public class SubtitlesModuleHandler : IModuleHandler
 
     private readonly IHttpClientFactory _httpFactory;
 
-    public SubtitlesModuleHandler(IHttpClientFactory httpFactory) => _httpFactory = httpFactory;
+    private readonly AiUsageRecorder _usage;
+
+    public SubtitlesModuleHandler(IHttpClientFactory httpFactory, AiUsageRecorder usage)
+    {
+        _httpFactory = httpFactory;
+        _usage = usage;
+    }
 
     public string ModuleType => Type;
 
@@ -78,6 +85,10 @@ public class SubtitlesModuleHandler : IModuleHandler
             // Se cobra por hora de audio; el audio es el del video entero.
             var seconds = await VideoAssembler.ProbeDurationAsync(videoPath, ctx.CancellationToken) ?? words[^1].End;
             var cost = PricingCatalog.GetAuxiliaryRate(module.ModelName) is { } rate ? rate.Amount * (decimal)seconds / 60m : 0m;
+
+            // Llama a ElevenLabs sin pasar por el proveedor de IA: el uso se apunta aqui.
+            await _usage.RecordAsync("ElevenLabs", module.ModelName, Type, apiKey,
+                new AiResult { Success = true, EstimatedCost = cost });
 
             return Deliver(bytes, srt, module.ModelName, words.Count, groups.Count, text.Length > 0, cost);
         }

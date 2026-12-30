@@ -1,0 +1,370 @@
+@* Uso y coste de los proveedores de IA (docs/USO_Y_COSTES.md). *@
+@page "/uso"
+@using Client.Components.Usage
+@inject ApiClient Api
+@inject ProviderAccountsState Accounts
+@implements IDisposable
+
+<div class="page-header">
+    <div class="page-title">
+        <h2>Uso</h2>
+        <p>Qué gasta cada proveedor, con qué modelos y en qué pipelines.</p>
+    </div>
+    <div class="page-actions">
+        <button class="btn btn-secondary" @onclick="Accounts.CheckAsync" disabled="@Accounts.Checking">
+            <i class="bi bi-arrow-clockwise"></i> @(Accounts.Checking ? "Comprobando..." : "Comprobar saldo")
+        </button>
+    </div>
+</div>
+
+@if (_report is null)
+{
+    @if (_loading)
+    {
+        <PageLoader Variant="charts" Rows="4" Stats="4" Label="Cargando uso..." />
+    }
+    else
+    {
+        <div class="empty-hero is-compact">
+            <div class="empty-hero-icon"><i class="bi bi-cloud-slash"></i></div>
+            <h3>No se ha podido cargar el uso</h3>
+            <p>Revisa la conexión con el servidor y vuelve a intentarlo.</p>
+            <button class="btn btn-secondary" @onclick="LoadAsync"><i class="bi bi-arrow-clockwise"></i> Reintentar</button>
+        </div>
+    }
+}
+else
+{
+    var total = _report.Totals;
+    var days = _report.To.DayNumber - _report.From.DayNumber + 1;
+    var providers = ProviderNames();
+
+    <div class="page-toolbar">
+        <div class="seg-filters">
+            @foreach (var (value, label) in Periods)
+            {
+                <button class="seg-filter @(_days == value ? "active" : "")" aria-pressed="@(_days == value ? "true" : "false")"
+                        @onclick="() => SetPeriodAsync(value)">@label</button>
+            }
+        </div>
+        <div class="seg-filters">
+            <button class="seg-filter @(_provider is null ? "active" : "")" @onclick="() => SetProviderAsync(null)">Todos</button>
+            @foreach (var p in providers.Order())
+            {
+                <button class="seg-filter @(_provider == p ? "active" : "")" @onclick="() => SetProviderAsync(p)">
+                    <ProviderIcon Provider="@p" Size="14" /> @p
+                </button>
+            }
+        </div>
+    </div>
+
+    @if (_failed)
+    {
+        <div class="alert alert-error">No se ha podido actualizar. Los datos de abajo son los últimos cargados.</div>
+    }
+
+    <div class="usage-body @(_loading ? "is-loading" : "")">
+        <div class="stat-row">
+            <div class="stat-tile">
+                <span class="stat-icon tone-green"><i class="bi bi-cash-coin"></i></span>
+                <div>
+                    <strong>@UsageFormat.Money(total.Cost)</strong>
+                    <span title="@($"Los {days} dias anteriores: {UsageFormat.Money(_report.Previous.Cost)}")">Gasto estimado@(Delta())</span>
+                </div>
+            </div>
+            <div class="stat-tile">
+                <span class="stat-icon tone-amber"><i class="bi bi-calendar3"></i></span>
+                <div>
+                    <strong>@UsageFormat.Money(PerDay() * 30)</strong>
+                    <span title="Media diaria del periodo por 30 dias">Al mes a este ritmo · @UsageFormat.Money(PerDay())/día</span>
+                </div>
+            </div>
+            <div class="stat-tile">
+                <span class="stat-icon tone-violet"><i class="bi bi-braces"></i></span>
+                <div>
+                    <strong>@UsageFormat.Compact(total.InputTokens + total.OutputTokens)</strong>
+                    <span title="@($"{UsageFormat.Number(total.InputTokens)} de entrada, {UsageFormat.Number(total.OutputTokens)} de salida")">
+                        Tokens · @UsageFormat.Compact(total.InputTokens) entrada, @UsageFormat.Compact(total.OutputTokens) salida
+                    </span>
+                </div>
+            </div>
+            <div class="stat-tile">
+                <span class="stat-icon tone-cyan"><i class="bi bi-arrow-left-right"></i></span>
+                <div>
+                    <strong>@UsageFormat.Number(total.Calls)</strong>
+                    <span>Llamadas · @FailedLabel(total.Failed)</span>
+                </div>
+            </div>
+        </div>
+
+        @if (total.Calls == 0)
+        {
+            <div class="empty-hero is-compact">
+                <div class="empty-hero-icon"><i class="bi bi-graph-up"></i></div>
+                <h3>Sin uso en este periodo</h3>
+                <p>Las llamadas a los proveedores de IA aparecerán aquí en cuanto ejecutes un pipeline.</p>
+            </div>
+        }
+        else
+        {
+            <UsageTimeChart Report="_report" />
+        }
+
+        <h3 class="usage-title">Proveedores</h3>
+        <div class="usage-providers">
+            @foreach (var name in providers.Where(p => _provider is null || p == _provider))
+            {
+                var usage = _report.Providers.FirstOrDefault(p => p.Provider == name);
+                var accounts = Accounts.Accounts.Where(a => a.SourceType == "ApiKey" && a.Provider == name).ToList();
+                <div class="chart-card" @key="name">
+                    <div class="usage-provider-head">
+                        <ProviderIcon Provider="@name" Size="20" />
+                        <h4>@name</h4>
+                        <strong>@UsageFormat.Money(usage?.Totals.Cost ?? 0m)</strong>
+                    </div>
+                    <dl class="usage-facts">
+                        <div><dt>Tokens de entrada</dt><dd>@UsageFormat.Number(usage?.Totals.InputTokens ?? 0)</dd></div>
+                        <div><dt>Tokens de salida</dt><dd>@UsageFormat.Number(usage?.Totals.OutputTokens ?? 0)</dd></div>
+                        @if (usage is not null && UsageFormat.OtherUnits(usage.Totals) is not "—" and var units)
+                        {
+                            <div><dt>Otros consumos</dt><dd>@units</dd></div>
+                        }
+                        <div><dt>Llamadas</dt><dd>@UsageFormat.Number(usage?.Totals.Calls ?? 0)</dd></div>
+                        <div><dt>Modelos usados</dt><dd>@(usage?.Models ?? 0)</dd></div>
+                        <div><dt>Parte del gasto</dt><dd>@UsageFormat.Percent(usage?.Totals.Cost ?? 0m, _report.Providers.Sum(p => p.Totals.Cost))</dd></div>
+                    </dl>
+                    <div class="usage-keys">
+                        @foreach (var account in accounts)
+                        {
+                            var spent = usage?.Keys.FirstOrDefault(k => k.ApiKeyId == account.SourceId)?.Totals.Cost ?? 0m;
+                            <div class="usage-key">
+                                <div class="usage-key-name">
+                                    <span>@account.Name</span>
+                                    <span class="account-note">@UsageFormat.Money(spent) gastados</span>
+                                </div>
+                                <AccountStatusCell Account="account" ShowSpend="false" />
+                            </div>
+                        }
+                        @if (usage?.Keys.Where(k => k.Name is null).Sum(k => k.Totals.Cost) is > 0m and var orphan)
+                        {
+                            <div class="usage-key">
+                                <div class="usage-key-name">
+                                    <span>Claves borradas o cambiadas</span>
+                                    <span class="account-note">@UsageFormat.Money(orphan) gastados</span>
+                                </div>
+                            </div>
+                        }
+                        @if (accounts.Count > 0 && accounts.All(a => a.State == "ok" && a.Remaining is null))
+                        {
+                            <p class="account-note">@name no informa del saldo restante por su API.</p>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+
+        @if (total.Calls > 0)
+        {
+            <h3 class="usage-title">Modelos</h3>
+            <div class="table-wrap">
+                <table class="data-table usage-table">
+                    <thead>
+                        <tr>
+                            <th>Modelo</th><th>Tipo</th><th class="num">Llamadas</th><th class="num">Entrada</th>
+                            <th class="num" title="Parte de la entrada servida desde cache">En caché</th>
+                            <th class="num">Salida</th><th class="num">Otros</th>
+                            <th class="num">Por llamada</th><th class="num">Gasto</th><th class="num">%</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var m in _report.Models)
+                        {
+                            var t = m.Totals;
+                            <tr>
+                                <td>
+                                    <span class="usage-model" title="@m.Model">
+                                        <ProviderIcon Provider="@m.Provider" Size="14" /> @(m.DisplayName ?? m.Model)
+                                    </span>
+                                </td>
+                                <td>@KindLabel(m.Kind)</td>
+                                <td class="num">
+                                    @UsageFormat.Number(t.Calls)
+                                    @if (t.Failed > 0) { <div class="account-note">@FailedLabel(t.Failed)</div> }
+                                </td>
+                                <td class="num">@Tokens(t.InputTokens)</td>
+                                <td class="num">@Tokens(t.CachedInputTokens)</td>
+                                <td class="num">@Tokens(t.OutputTokens)</td>
+                                <td class="num">@UsageFormat.OtherUnits(t)</td>
+                                @if (t.Cost == 0m && t.Calls > t.Failed)
+                                {
+                                    <td class="num" colspan="3"><span class="account-note" title="El catalogo no tiene tarifa para este modelo">Sin tarifa conocida</span></td>
+                                }
+                                else
+                                {
+                                    <td class="num">@(t.Calls == t.Failed ? "—" : UsageFormat.Money(t.Cost / (t.Calls - t.Failed)))</td>
+                                    <td class="num"><strong>@UsageFormat.Money(t.Cost)</strong></td>
+                                    <td class="num">@UsageFormat.Percent(t.Cost, total.Cost)</td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="charts-grid usage-split">
+                <div>
+                    <h3 class="usage-title">Pipelines</h3>
+                    @if (_report.Pipelines.Count == 0)
+                    {
+                        <p class="chart-empty">Ningún pipeline ha usado IA en este periodo.</p>
+                    }
+                    else
+                    {
+                        <div class="table-wrap">
+                            <table class="data-table usage-table">
+                                <thead><tr><th>Pipeline</th><th class="num">Llamadas</th><th class="num">Tokens</th><th class="num">Gasto</th></tr></thead>
+                                <tbody>
+                                    @foreach (var p in _allPipelines ? _report.Pipelines : _report.Pipelines.Take(MaxPipelines))
+                                    {
+                                        <tr>
+                                            <td>
+                                                @if (p.Name is null) { <span class="text-muted">Pipeline borrado</span> }
+                                                else { <a href="@($"/projects/{p.ProjectId}")">@p.Name</a> }
+                                            </td>
+                                            <td class="num">@UsageFormat.Number(p.Totals.Calls)</td>
+                                            <td class="num">@UsageFormat.Compact(p.Totals.InputTokens + p.Totals.OutputTokens)</td>
+                                            <td class="num"><strong>@UsageFormat.Money(p.Totals.Cost)</strong></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        @if (!_allPipelines && _report.Pipelines.Count > MaxPipelines)
+                        {
+                            <button class="btn btn-sm btn-secondary usage-more" @onclick="() => _allPipelines = true">
+                                Ver los @_report.Pipelines.Count pipelines
+                            </button>
+                        }
+                    }
+                </div>
+                <div>
+                    <h3 class="usage-title">Origen de las llamadas</h3>
+                    <div class="table-wrap">
+                        <table class="data-table usage-table">
+                            <thead><tr><th>Origen</th><th class="num">Llamadas</th><th class="num">Tokens</th><th class="num">Gasto</th></tr></thead>
+                            <tbody>
+                                @foreach (var s in _report.Origins)
+                                {
+                                    <tr>
+                                        <td>@(s.Source == "Pipeline" ? "Pipelines" : s.Source)</td>
+                                        <td class="num">@UsageFormat.Number(s.Totals.Calls)</td>
+                                        <td class="num">@UsageFormat.Compact(s.Totals.InputTokens + s.Totals.OutputTokens)</td>
+                                        <td class="num"><strong>@UsageFormat.Money(s.Totals.Cost)</strong></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <p class="chart-more">
+            El gasto es una estimación en dólares con las tarifas de <a href="/modelos">Modelos</a>, no la factura del proveedor.
+            No incluye lo que gastes fuera de PixelAgents.
+        </p>
+    </div>
+}
+
+@code {
+    private const int MaxPipelines = 10;
+
+    private static readonly (int, string)[] Periods =
+        [(7, "7 días"), (30, "30 días"), (90, "90 días"), (365, "1 año")];
+
+    private UsageReport? _report;
+    private int _days = 30;
+    private string? _provider;
+    private bool _loading = true;
+    private bool _failed;
+    private bool _allPipelines;
+    private int _request;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Accounts.OnChange += OnAccountsChanged;
+        await Task.WhenAll(LoadAsync(), Accounts.LoadAsync());
+    }
+
+    private void OnAccountsChanged() => InvokeAsync(StateHasChanged);
+
+    private Task SetPeriodAsync(int days)
+    {
+        _days = days;
+        return LoadAsync();
+    }
+
+    private Task SetProviderAsync(string? provider)
+    {
+        _provider = provider;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        // Solo vale la ultima peticion: al cambiar rapido de filtro llegan desordenadas.
+        var request = ++_request;
+        _loading = true;
+        StateHasChanged();
+        UsageReport? report = null;
+        try { report = await Api.GetUsageAsync(_days, _provider); }
+        catch { }
+        if (request != _request) return;
+
+        _failed = report is null;
+        _report = report ?? _report;
+        _loading = false;
+        StateHasChanged();
+    }
+
+    /// <summary>Los que tienen uso, por gasto, y despues los que solo tienen clave.</summary>
+    private List<string> ProviderNames() =>
+        _report!.Providers.Select(p => p.Provider)
+            .Concat(Accounts.Accounts.Where(a => a.SourceType == "ApiKey").Select(a => a.Provider))
+            .Distinct().ToList();
+
+    /// <summary>Media diaria. Si el registro empezo a mitad del periodo, desde ese dia.</summary>
+    private decimal PerDay()
+    {
+        var from = _report!.Since is { } since && DateOnly.FromDateTime(since.ToLocalTime()) is var first && first > _report.From
+            ? first : _report.From;
+        return _report.Totals.Cost / Math.Max(1, _report.To.DayNumber - from.DayNumber + 1);
+    }
+
+    private string Delta()
+    {
+        var before = _report!.Previous.Cost;
+        if (before <= 0m) return "";
+        var change = Math.Round(100m * (_report.Totals.Cost - before) / before);
+        return $" · {(change > 0 ? "+" : "")}{change:0} % vs. anterior";
+    }
+
+    private static string FailedLabel(int failed) => failed == 1 ? "1 fallida" : $"{UsageFormat.Number(failed)} fallidas";
+
+    private static string Tokens(long value) => value == 0 ? "—" : UsageFormat.Number(value);
+
+    private static string KindLabel(string kind) => kind switch
+    {
+        "Text" => "Texto",
+        "Image" => "Imagen",
+        "Video" => "Vídeo",
+        "Audio" => "Voz",
+        "Transcription" => "Transcripción",
+        "Subtitles" => "Subtítulos",
+        "Orchestrator" => "Orquestador",
+        "Design" => "Diseño",
+        _ => kind,
+    };
+
+    public void Dispose() => Accounts.OnChange -= OnAccountsChanged;
+}

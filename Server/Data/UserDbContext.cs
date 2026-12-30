@@ -19,6 +19,7 @@ namespace Server.Data
         public DbSet<AgentMessage> AgentMessages => Set<AgentMessage>();
         public DbSet<AgentChange> AgentChanges => Set<AgentChange>();
         public DbSet<TenantSetting> TenantSettings => Set<TenantSetting>();
+        public DbSet<AiUsageRecord> AiUsageRecords => Set<AiUsageRecord>();
         public DbSet<ProviderAccountStatus> ProviderAccountStatuses => Set<ProviderAccountStatus>();
         public DbSet<Project> Projects => Set<Project>();
         public DbSet<ProjectVariable> ProjectVariables => Set<ProjectVariable>();
@@ -593,6 +594,17 @@ namespace Server.Data
                 e.HasKey(x => x.Key);
                 e.Property(x => x.Key).HasMaxLength(200);
                 e.Property(x => x.Value).HasColumnType("text");
+            });
+
+            modelBuilder.Entity<AiUsageRecord>(e =>
+            {
+                e.HasKey(x => x.Id);
+                e.Property(x => x.Id).ValueGeneratedNever();
+                e.Property(x => x.Provider).IsRequired().HasMaxLength(50);
+                e.Property(x => x.ModelName).IsRequired().HasMaxLength(200);
+                e.Property(x => x.Kind).IsRequired().HasMaxLength(50);
+                e.Property(x => x.Source).IsRequired().HasMaxLength(50);
+                e.HasIndex(x => x.CreatedAt);
             });
 
             modelBuilder.Entity<ProviderAccountStatus>(e =>

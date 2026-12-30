@@ -8,6 +8,7 @@ using Server.Models;
 using Server.Services.Ai.Handlers;
 using Server.Services.Instagram;
 using Server.Services.ProviderAccounts;
+using Server.Services.Usage;
 using Server.Services.Telegram;
 
 namespace Server.Services.Ai;
@@ -577,6 +578,7 @@ public class GraphPipelineExecutor : IPipelineExecutor
             InputFiles = isImageEdit ? inputBytes : null,
         };
 
+        using var usage = AiUsageScope.Begin(tenantDbName, AiUsageSource.Pipeline, execution.ProjectId, executionId);
         AiResult result;
         try { result = await provider.ExecuteAsync(aiContext); }
         catch (Exception ex) { return new EditOutputResult { Success = false, Error = $"Error ejecutando modelo: {ex.Message}" }; }
@@ -912,6 +914,8 @@ public class GraphPipelineExecutor : IPipelineExecutor
             Logger = _logger,
         };
 
+        using var usage = AiUsageScope.Begin(tenantDbName, AiUsageSource.Pipeline, project.Id, execution.Id);
+
         // Cuerpo de un rectangulo de loop: el modulo se ejecuta una vez por parte.
         if (node.LoopFrame is { } frame)
             return await ExecuteLoopPartsAsync(handler, ctx, frame, ct);
@@ -1020,13 +1024,7 @@ public class GraphPipelineExecutor : IPipelineExecutor
         var projectId = ctx.Project.Id;
         var executionId = ctx.Execution.Id;
 
-        var publishPlatform = ctx.GetConfig("provider", "instagram").ToLowerInvariant() switch
-        {
-            "tiktok" => "tiktok",
-            "pinterest" => "pinterest",
-            "threads" => "threads",
-            _ => "instagram"
-        };
+        var publishPlatform = PublishPlatform(ctx.GetConfig("provider", "instagram"));
         var platformLabel = publishPlatform switch
         {
             "tiktok" => "TikTok",
@@ -2448,16 +2446,31 @@ public class GraphPipelineExecutor : IPipelineExecutor
             return false;
         }
         rawValue = $"{v?.GetType().Name}:{v}";
-        return v switch
-        {
-            bool b => b,
-            string s => bool.TryParse(s, out var bp) && bp,
-            JsonElement je => je.ValueKind == JsonValueKind.True
-                              || (je.ValueKind == JsonValueKind.String
-                                  && bool.TryParse(je.GetString(), out var bj) && bj),
-            _ => false,
-        };
+        return IsTrue(v);
     }
+
+    /// <summary>El usuario ha marcado el nodo para saltarselo.</summary>
+    internal static bool IsSkipped(Dictionary<string, object> config) =>
+        config.TryGetValue("skipped", out var value) && IsTrue(value);
+
+    private static bool IsTrue(object? value) => value switch
+    {
+        bool b => b,
+        string s => bool.TryParse(s, out var parsed) && parsed,
+        JsonElement je => je.ValueKind == JsonValueKind.True
+                          || (je.ValueKind == JsonValueKind.String
+                              && bool.TryParse(je.GetString(), out var parsed) && parsed),
+        _ => false,
+    };
+
+    /// <summary>Red social de un modulo Publicar segun su configuracion.</summary>
+    internal static string PublishPlatform(string? configured) => configured?.ToLowerInvariant() switch
+    {
+        "tiktok" => "tiktok",
+        "pinterest" => "pinterest",
+        "threads" => "threads",
+        _ => "instagram"
+    };
 
     /// <summary>
     /// Pass-through for a skipped node: copies the first received PortData

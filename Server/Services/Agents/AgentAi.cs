@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Server.Data;
 using Server.Models;
 using Server.Services.Ai;
+using Server.Services.Usage;
 
 namespace Server.Services.Agents
 {
@@ -98,6 +99,7 @@ namespace Server.Services.Agents
                 CancellationToken = ct,
             };
 
+            using var usage = AiUsageScope.Begin(db, AiUsageSource.Agent);
             try
             {
                 var result = await provider.ExecuteAsync(ctx);

@@ -35,6 +35,10 @@ namespace Server.Models
         /// <summary>No se ha podido comprobar: no es un problema de la cuenta.</summary>
         public const string Unknown = "unknown";
 
+        /// <summary>La cuenta necesita atencion: se vuelve a comprobar antes.</summary>
         public static bool IsAlert(string? state) => state is Low or Depleted or Expired;
+
+        /// <summary>Las llamadas con esta cuenta van a fallar.</summary>
+        public static bool Blocks(string? state) => state is Depleted or Expired;
     }
 }

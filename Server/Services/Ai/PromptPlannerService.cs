@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Server.Data;
 using Server.Models;
+using Server.Services.Usage;
 
 namespace Server.Services.Ai
 {
@@ -313,6 +314,7 @@ muestra que un area se ha explotado mucho, pasa a otras.";
                 Configuration = new(),
             };
 
+            using var usage = AiUsageScope.Begin(db, AiUsageSource.Planner, projectId);
             try
             {
                 var result = await provider.ExecuteAsync(aiContext);

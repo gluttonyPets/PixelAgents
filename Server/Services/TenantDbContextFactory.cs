@@ -586,6 +586,49 @@ namespace Server.Services
                     ""RenewsAt"" timestamp with time zone,
                     ""CheckedAt"" timestamp with time zone NOT NULL
                 )", log);
+            RunSafe(ctx, @"
+                CREATE TABLE IF NOT EXISTS ""AiUsageRecords"" (
+                    ""Id"" uuid NOT NULL PRIMARY KEY,
+                    ""CreatedAt"" timestamp with time zone NOT NULL,
+                    ""Provider"" varchar(50) NOT NULL,
+                    ""ModelName"" varchar(200) NOT NULL,
+                    ""Kind"" varchar(50) NOT NULL,
+                    ""Source"" varchar(50) NOT NULL,
+                    ""ApiKeyId"" uuid,
+                    ""ProjectId"" uuid,
+                    ""ExecutionId"" uuid,
+                    ""Success"" boolean NOT NULL,
+                    ""InputTokens"" bigint NOT NULL DEFAULT 0,
+                    ""OutputTokens"" bigint NOT NULL DEFAULT 0,
+                    ""CachedInputTokens"" bigint NOT NULL DEFAULT 0,
+                    ""Images"" integer NOT NULL DEFAULT 0,
+                    ""Characters"" bigint NOT NULL DEFAULT 0,
+                    ""VideoSeconds"" numeric NOT NULL DEFAULT 0,
+                    ""WebSearches"" integer NOT NULL DEFAULT 0,
+                    ""Cost"" numeric NOT NULL DEFAULT 0
+                )", log);
+            RunSafe(ctx, @"CREATE INDEX IF NOT EXISTS ""IX_AiUsageRecords_CreatedAt"" ON ""AiUsageRecords"" (""CreatedAt"")", log);
+
+            // Historial anterior a la tabla, una sola vez (con filas ya no hace nada): cada paso
+            // de IA pasa a ser un registro con su coste y, si los guardo, sus tokens. OutputData
+            // es texto, no jsonb: se lee con expresiones regulares y un JSON roto no lo tumba.
+            RunSafe(ctx, @"
+                INSERT INTO ""AiUsageRecords"" (""Id"", ""CreatedAt"", ""Provider"", ""ModelName"", ""Kind"", ""Source"",
+                    ""ApiKeyId"", ""ProjectId"", ""ExecutionId"", ""Success"", ""InputTokens"", ""OutputTokens"",
+                    ""CachedInputTokens"", ""Cost"")
+                SELECT s.""Id"", s.""CreatedAt"", m.""ProviderType"", m.""ModelName"", m.""ModuleType"", 'Pipeline',
+                    m.""ApiKeyId"", pm.""ProjectId"", s.""ExecutionId"", s.""Status"" <> 'Failed',
+                    COALESCE(substring(s.""OutputData"" from '""inputTokens"":\s*([0-9]+)')::bigint, 0),
+                    COALESCE(substring(s.""OutputData"" from '""outputTokens"":\s*([0-9]+)')::bigint, 0),
+                    COALESCE(substring(s.""OutputData"" from '""cachedInputTokens"":\s*([0-9]+)')::bigint, 0),
+                    s.""EstimatedCost""
+                FROM ""StepExecutions"" s
+                JOIN ""ProjectModules"" pm ON pm.""Id"" = s.""ProjectModuleId""
+                JOIN ""AiModules"" m ON m.""Id"" = pm.""AiModuleId""
+                WHERE m.""ApiKeyId"" IS NOT NULL
+                  AND (s.""EstimatedCost"" > 0 OR s.""OutputData"" LIKE '%""inputTokens"":%')
+                  AND NOT EXISTS (SELECT 1 FROM ""AiUsageRecords"")
+                ON CONFLICT DO NOTHING", log);
         }
 
         private static void RunSafe(UserDbContext ctx, string sql, ILogger? log = null)

@@ -1372,6 +1372,7 @@ solo colgaban de ellas, en cascada. Detalles que importan:
 | Auth         | `POST /api/auth/register|login|logout`            | Cookie-based; `GET /api/auth/me`                 |
 | ApiKeys      | `GET|POST|PUT|DELETE /api/apikeys`                | Credenciales por proveedor, almacenadas por tenant |
 | Saldo        | `GET /api/provider-accounts`, `POST /api/provider-accounts/check` | Estado guardado de cada cuenta / preguntar ahora a los proveedores; ver `SALDO_PROVEEDORES.md` |
+| Uso          | `GET /api/usage?days=&offset=&provider=` | Llamadas, tokens y gasto por proveedor, modelo, dia y pipeline; ver `USO_Y_COSTES.md` |
 | Rules        | `GET|POST|PUT|DELETE /api/rules`                  | Reglas obligatorias inyectadas en cada ejecucion  |
 |              | `GET|POST|DELETE /api/rule-exceptions`            | Excepciones por modulo del catalogo: ese `AiModule` deja de recibir la regla (`RuleKey` = clave de constante o `tenant:GUID`) |
 | Modules      | `GET|POST|PUT|DELETE /api/modules`                | Definiciones de modulos reutilizables + archivos  |

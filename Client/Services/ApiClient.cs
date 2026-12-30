@@ -133,6 +133,16 @@ public class ApiClient
     public Task<List<ProviderAccountResponse>?> GetProviderAccountsAsync() =>
         ReadProviderAccountsAsync(HttpMethod.Get, "/api/provider-accounts");
 
+    /// <summary>Uso y coste de los ultimos dias, con los dias en la hora del navegador.</summary>
+    public async Task<UsageReport?> GetUsageAsync(int days, string? provider)
+    {
+        var offset = (int)DateTimeOffset.Now.Offset.TotalMinutes;
+        var url = $"/api/usage?days={days}&offset={offset}";
+        if (provider is not null) url += $"&provider={Uri.EscapeDataString(provider)}";
+        var resp = await SendAsync(HttpMethod.Get, url);
+        return resp.IsSuccessStatusCode ? await resp.Content.ReadFromJsonAsync<UsageReport>() : null;
+    }
+
     /// <summary>Pregunta ahora a los proveedores y devuelve el estado nuevo.</summary>
     public Task<List<ProviderAccountResponse>?> CheckProviderAccountsAsync() =>
         ReadProviderAccountsAsync(HttpMethod.Post, "/api/provider-accounts/check");

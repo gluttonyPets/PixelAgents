@@ -3,18 +3,18 @@
 @implements IDisposable
 
 @*
-    Aviso global: sale en cualquier pantalla cuando una cuenta se queda sin saldo o
-    caduca. Cerrarlo lo oculta hasta que cambie su estado o se recargue la pagina.
+    Aviso global: sale en cualquier pantalla cuando un pipeline programado va a fallar
+    porque su cuenta esta sin saldo o caducada. Cerrarlo lo oculta hasta que cambie su estado o se recargue la pagina.
 *@
 @{ var groups = Visible().ToList(); }
 @foreach (var group in groups.Take(MaxAlerts))
 {
     var first = group.First();
-    <div class="alert @(first.State == "low" ? "alert-warning" : "alert-error") provider-alert" role="alert" @key="group.Key">
+    <div class="alert alert-error provider-alert" role="alert" @key="group.Key">
         <i class="bi bi-exclamation-triangle-fill"></i>
         <span class="provider-alert-text">
             <strong>@first.Message</strong>
-            <span>@string.Join(", ", group.Select(a => a.Name))</span>
+            <span>@string.Join(", ", group.Select(a => a.Name)). @Affected(group)</span>
         </span>
         <a class="btn btn-sm" href="@SettingsUrl(first)">Ver</a>
         <button class="btn btn-sm" @onclick="Accounts.CheckAsync" disabled="@Accounts.Checking">
@@ -43,8 +43,17 @@
     private IEnumerable<IGrouping<string, ProviderAccountResponse>> Visible() =>
         Accounts.Accounts
             .Where(a => a.IsAlert && !_dismissed.Contains(DismissKey(a)))
-            .OrderBy(a => a.State == "low")
+            .OrderBy(a => a.ScheduledUses.Min(u => u.NextRunAt))
             .GroupBy(a => $"{a.SourceType}|{a.Provider}|{a.State}|{a.Message}");
+
+    /// <summary>Que va a fallar y cuando.</summary>
+    private static string Affected(IEnumerable<ProviderAccountResponse> accounts)
+    {
+        var uses = accounts.SelectMany(a => a.ScheduledUses).DistinctBy(u => u.ProjectId)
+            .OrderBy(u => u.NextRunAt).ToList();
+        var rest = uses.Count switch { 1 => "", 2 => " y 1 mas", var n => $" y {n - 1} mas" };
+        return $"Fallara el pipeline {uses[0].ProjectName} el {uses[0].NextRunAt.ToLocalTime():dd/MM} a las {uses[0].NextRunAt.ToLocalTime():HH:mm}{rest}.";
+    }
 
     private static string DismissKey(ProviderAccountResponse a) => $"{a.SourceId}|{a.State}";
 

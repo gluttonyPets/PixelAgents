@@ -1,0 +1,122 @@
+@* Columnas por dia (por semana o mes en periodos largos). Una sola serie: el reparto por
+   proveedor va en el tooltip, y para ver uno solo esta el filtro de la pagina. *@
+<div class="chart-card">
+    <div class="chart-head usage-chart-head">
+        <h4>@Title</h4>
+        <div class="seg-filters">
+            @foreach (var (metric, label) in Metrics)
+            {
+                <button class="seg-filter @(metric == _metric ? "active" : "")" aria-pressed="@(metric == _metric ? "true" : "false")"
+                        @onclick="() => _metric = metric">@label</button>
+            }
+        </div>
+    </div>
+
+    @{
+        var buckets = Buckets();
+        var top = NiceMax(buckets.Max(Value));
+    }
+    <div class="usage-plot">
+        <div class="usage-axis" aria-hidden="true">
+            <span>@Label(top)</span><span>@Label(top / 2)</span><span>0</span>
+        </div>
+        <div class="usage-columns" role="list" aria-label="@Title">
+            @for (var i = 0; i < buckets.Count; i++)
+            {
+                var b = buckets[i];
+                var value = Value(b);
+                <div class="usage-column @(i > buckets.Count / 2 ? "is-right" : "")" role="listitem" tabindex="0"
+                     aria-label="@($"{Range(b)}: {Label(value)}")">
+                    <span class="usage-bar" style="height:@Height(value, top)"></span>
+                    <div class="usage-tip" aria-hidden="true">
+                        <span class="usage-tip-date">@Range(b)</span>
+                        <strong>@UsageFormat.Money(b.Cost)</strong>
+                        @foreach (var (provider, cost) in b.ByProvider.OrderByDescending(p => p.Value))
+                        {
+                            <span class="usage-tip-row">
+                                <i style="background:@ProviderPalette.Color(provider)"></i>@provider<b>@UsageFormat.Money(cost)</b>
+                            </span>
+                        }
+                        <span class="usage-tip-row">Tokens<b>@UsageFormat.Number(b.Input + b.Output)</b></span>
+                        <span class="usage-tip-row">Llamadas<b>@UsageFormat.Number(b.Calls)</b></span>
+                    </div>
+                </div>
+            }
+        </div>
+        <div class="usage-days" aria-hidden="true">
+            <span>@Tick(buckets[0])</span>
+            @if (buckets.Count > 4) { <span>@Tick(buckets[buckets.Count / 2])</span> }
+            <span>@Tick(buckets[^1])</span>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public UsageReport Report { get; set; } = default!;
+
+    private enum Metric { Cost, Tokens, Calls }
+    private static readonly (Metric, string)[] Metrics =
+        [(Metric.Cost, "Gasto"), (Metric.Tokens, "Tokens"), (Metric.Calls, "Llamadas")];
+
+    private sealed record Bucket(DateOnly From, DateOnly To, decimal Cost, long Input, long Output, int Calls,
+        Dictionary<string, decimal> ByProvider);
+
+    private Metric _metric = Metric.Cost;
+
+    private int Days => Report.To.DayNumber - Report.From.DayNumber + 1;
+    private string Unit => Days > 120 ? "mes" : Days > 45 ? "semana" : "día";
+
+    private string Title => _metric switch
+    {
+        Metric.Tokens => "Tokens",
+        Metric.Calls => "Llamadas",
+        _ => "Gasto",
+    } + $" por {Unit}";
+
+    /// <summary>Todos los tramos del periodo, tambien los que estan a cero.</summary>
+    private List<Bucket> Buckets()
+    {
+        var result = new List<Bucket>();
+        for (var from = Report.From; from <= Report.To;)
+        {
+            var next = Unit switch
+            {
+                "mes" => new DateOnly(from.Year, from.Month, 1).AddMonths(1),
+                "semana" => from.AddDays(7),
+                _ => from.AddDays(1),
+            };
+            var to = next.AddDays(-1) < Report.To ? next.AddDays(-1) : Report.To;
+            var days = Report.Days.Where(d => d.Day >= from && d.Day <= to).ToList();
+            result.Add(new Bucket(from, to, days.Sum(d => d.Totals.Cost), days.Sum(d => d.Totals.InputTokens),
+                days.Sum(d => d.Totals.OutputTokens), days.Sum(d => d.Totals.Calls),
+                days.SelectMany(d => d.CostByProvider).GroupBy(p => p.Key)
+                    .ToDictionary(g => g.Key, g => g.Sum(p => p.Value))));
+            from = next;
+        }
+        return result;
+    }
+
+    private decimal Value(Bucket b) => _metric switch
+    {
+        Metric.Tokens => b.Input + b.Output,
+        Metric.Calls => b.Calls,
+        _ => b.Cost,
+    };
+
+    private string Label(decimal value) => _metric == Metric.Cost ? UsageFormat.Money(value) : UsageFormat.Compact(value);
+
+    /// <summary>Tope del eje: 1, 2 o 5 por una potencia de diez.</summary>
+    private decimal NiceMax(decimal max)
+    {
+        if (max <= 0m) return _metric == Metric.Cost ? 1m : 10m;
+        var power = (decimal)Math.Pow(10, Math.Floor(Math.Log10((double)max)));
+        var nice = new[] { 1m, 2m, 5m, 10m }.First(n => n * power >= max || n == 10m) * power;
+        return _metric == Metric.Calls ? Math.Max(nice, 2m) : nice;
+    }
+
+    private static string Height(decimal value, decimal top) => value <= 0m ? "0"
+        : $"max(2px, {(100m * value / top).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}%)";
+
+    private string Tick(Bucket b) => Unit == "mes" ? $"{b.From:MM/yyyy}" : $"{b.From:dd/MM}";
+    private static string Range(Bucket b) => b.From == b.To ? $"{b.From:dd/MM/yyyy}" : $"{b.From:dd/MM/yyyy} – {b.To:dd/MM/yyyy}";
+}

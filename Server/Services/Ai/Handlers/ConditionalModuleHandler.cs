@@ -127,6 +127,14 @@ public class ConditionalModuleHandler : IModuleHandler
         };
     }
 
+    /// <summary>Si evaluar esta condicion va a llamar a un modelo.</summary>
+    internal static bool NeedsAi(string condition, string mode) => NormalizeMode(mode) switch
+    {
+        "ai" => true,
+        "expression" => false,
+        _ => !string.IsNullOrWhiteSpace(condition) && !ConditionEvaluator.Evaluate(condition.Trim(), "").Parsed,
+    };
+
     private static string NormalizeMode(string mode) => mode.Trim().ToLowerInvariant() switch
     {
         "ai" or "ia" => "ai",
