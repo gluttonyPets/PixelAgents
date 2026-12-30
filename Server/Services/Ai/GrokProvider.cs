@@ -36,36 +36,6 @@ namespace Server.Services.Ai
             }
         }
 
-        public async Task<(bool Valid, string? Error)> ValidateKeyAsync(string apiKey)
-        {
-            try
-            {
-                // Use a minimal chat completion to verify the key works.
-                var options = new OpenAIClientOptions { Endpoint = new Uri(XaiBaseUrl) };
-                var client = new ChatClient(
-                    model: "grok-3-mini-fast",
-                    credential: new ApiKeyCredential(apiKey),
-                    options: options);
-
-                var chatOptions = new ChatCompletionOptions { MaxOutputTokenCount = 5 };
-                await client.CompleteChatAsync(
-                    [new UserChatMessage("hi")], chatOptions);
-                return (true, null);
-            }
-            catch (Exception ex)
-            {
-                var msg = ex.Message;
-                if (msg.Contains("401") || msg.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase))
-                    return (false, "API Key de xAI invalida o expirada");
-                if (msg.Contains("insufficient", StringComparison.OrdinalIgnoreCase)
-                    || msg.Contains("429"))
-                    return (false, "Sin creditos disponibles en xAI — revisa tu plan y facturacion");
-                if (msg.Contains("403") || msg.Contains("Forbidden", StringComparison.OrdinalIgnoreCase))
-                    return (false, "API Key de xAI sin permisos o cuenta deshabilitada");
-                return (false, $"Error al validar xAI: {msg}");
-            }
-        }
-
         private async Task<AiResult> GenerateTextAsync(AiExecutionContext context)
         {
             var options = new OpenAIClientOptions { Endpoint = new Uri(XaiBaseUrl) };

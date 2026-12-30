@@ -112,31 +112,6 @@ namespace Server.Services.Ai
             }
         }
 
-        public async Task<(bool Valid, string? Error)> ValidateKeyAsync(string apiKey)
-        {
-            try
-            {
-                using var http = new HttpClient();
-                http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-                var resp = await http.GetAsync($"{BaseUrl}/me");
-
-                if (resp.IsSuccessStatusCode)
-                    return (true, null);
-
-                if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
-                    return (false, "API Key de Leonardo AI invalida o expirada");
-                if (resp.StatusCode == System.Net.HttpStatusCode.Forbidden)
-                    return (false, "API Key de Leonardo AI sin permisos o cuenta deshabilitada");
-
-                var body = await resp.Content.ReadAsStringAsync();
-                return (false, $"Error al validar Leonardo AI (HTTP {(int)resp.StatusCode}): {body}");
-            }
-            catch (Exception ex)
-            {
-                return (false, $"No se pudo conectar con Leonardo AI: {ex.Message}");
-            }
-        }
-
         private async Task<AiResult> GenerateImageAsync(AiExecutionContext context)
         {
             // Resolve model UUID

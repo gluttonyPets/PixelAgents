@@ -353,30 +353,6 @@ namespace Server.Services.Ai
                 || modelName.StartsWith("o4", StringComparison.OrdinalIgnoreCase);
         }
 
-        public async Task<(bool Valid, string? Error)> ValidateKeyAsync(string apiKey)
-        {
-            try
-            {
-                // Use a minimal chat completion (max_tokens=1) to verify the key has quota.
-                // GET /v1/models returns 200 even with insufficient_quota.
-                var client = new ChatClient(model: "gpt-5-nano", apiKey: apiKey);
-                var options = new ChatCompletionOptions { MaxOutputTokenCount = 5 };
-                await client.CompleteChatAsync(
-                    [new UserChatMessage("hi")], options);
-                return (true, null);
-            }
-            catch (Exception ex)
-            {
-                var msg = ex.Message;
-                if (msg.Contains("401") || msg.Contains("Unauthorized", StringComparison.OrdinalIgnoreCase))
-                    return (false, "API Key de OpenAI invalida o expirada");
-                if (msg.Contains("insufficient_quota", StringComparison.OrdinalIgnoreCase)
-                    || msg.Contains("429"))
-                    return (false, "Sin creditos disponibles en OpenAI — revisa tu plan y facturacion");
-                return (false, $"Error al validar OpenAI: {msg}");
-            }
-        }
-
         private static GeneratedImageQuality NormalizeGptImageQuality(string? configured)
             => new GeneratedImageQuality(GptImageOptions.NormalizeQuality(configured));
 

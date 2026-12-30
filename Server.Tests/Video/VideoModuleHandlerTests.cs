@@ -258,8 +258,5 @@ public class VideoModuleHandlerTests : IDisposable
                 lock (_lock) _running--;
             }
         }
-
-        public Task<(bool Valid, string? Error)> ValidateKeyAsync(string apiKey) =>
-            Task.FromResult((true, (string?)null));
     }
 }

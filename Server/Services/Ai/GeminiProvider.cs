@@ -59,32 +59,6 @@ namespace Server.Services.Ai
             return await task;
         }
 
-        public async Task<(bool Valid, string? Error)> ValidateKeyAsync(string apiKey)
-        {
-            try
-            {
-                var client = new Client(apiKey: apiKey);
-                await client.Models.GenerateContentAsync(
-                    model: "gemini-2.5-flash",
-                    contents: "hi"
-                );
-
-                return (true, null);
-            }
-            catch (Exception ex)
-            {
-                var msg = ex.Message;
-                if (msg.Contains("401") || msg.Contains("UNAUTHENTICATED", StringComparison.OrdinalIgnoreCase)
-                    || msg.Contains("API_KEY_INVALID", StringComparison.OrdinalIgnoreCase))
-                    return (false, "API Key de Google Gemini invalida o expirada");
-                if (msg.Contains("429") || msg.Contains("RESOURCE_EXHAUSTED", StringComparison.OrdinalIgnoreCase))
-                    return (false, "Sin cuota disponible en Google Gemini — revisa tu plan y facturacion");
-                if (msg.Contains("403") || msg.Contains("PERMISSION_DENIED", StringComparison.OrdinalIgnoreCase))
-                    return (false, "API Key de Google sin permisos para Gemini API");
-                return (false, $"Error al validar Google Gemini: {msg}");
-            }
-        }
-
         private async Task<AiResult> GenerateTextAsync(AiExecutionContext context)
         {
             var client = new Client(apiKey: context.ApiKey);

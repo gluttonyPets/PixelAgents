@@ -56,37 +56,6 @@ namespace Server.Services.Ai
             return await task;
         }
 
-        public async Task<(bool Valid, string? Error)> ValidateKeyAsync(string apiKey)
-        {
-            try
-            {
-                // GET /v1/models?limit=1 — lightweight, validates key + credits.
-                // Anthropic is prepaid: if no credits, any API call is rejected.
-                using var http = new HttpClient();
-                http.DefaultRequestHeaders.Add("x-api-key", apiKey);
-                http.DefaultRequestHeaders.Add("anthropic-version", "2023-06-01");
-                var resp = await http.GetAsync("https://api.anthropic.com/v1/models?limit=1");
-
-                if (resp.IsSuccessStatusCode)
-                    return (true, null);
-
-                var body = await resp.Content.ReadAsStringAsync();
-
-                if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
-                    return (false, "API Key de Anthropic invalida o expirada");
-                if (resp.StatusCode == System.Net.HttpStatusCode.Forbidden)
-                    return (false, "API Key de Anthropic sin permisos o cuenta deshabilitada");
-                if ((int)resp.StatusCode == 429)
-                    return (false, "Sin creditos disponibles en Anthropic — revisa tu plan y facturacion");
-
-                return (false, $"Error al validar Anthropic (HTTP {(int)resp.StatusCode}): {body}");
-            }
-            catch (Exception ex)
-            {
-                return (false, $"No se pudo conectar con Anthropic: {ex.Message}");
-            }
-        }
-
         private async Task<AiResult> GenerateTextAsync(AiExecutionContext context)
         {
             var systemPrompt = BuildSystemPrompt(context);

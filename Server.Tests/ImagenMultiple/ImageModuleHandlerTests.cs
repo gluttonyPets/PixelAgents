@@ -287,9 +287,6 @@ public class ImageModuleHandlerTests
 
             return Task.FromResult(AiResult.OkFile([1, 2, 3], "image/png"));
         }
-
-        public Task<(bool Valid, string? Error)> ValidateKeyAsync(string apiKey) =>
-            Task.FromResult((true, (string?)null));
     }
 
     [Fact]

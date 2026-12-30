@@ -335,8 +335,5 @@ public class OrchestratorLoopHandlerTests : IDisposable
             var response = responses[Math.Min(Calls.Count, responses.Length) - 1];
             return Task.FromResult(AiResult.Ok(response));
         }
-
-        public Task<(bool Valid, string? Error)> ValidateKeyAsync(string apiKey) =>
-            Task.FromResult((true, (string?)null));
     }
 }

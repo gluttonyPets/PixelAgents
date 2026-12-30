@@ -196,24 +196,6 @@ namespace Server.Services.Ai
             return voices;
         }
 
-        public async Task<(bool Valid, string? Error)> ValidateKeyAsync(string apiKey)
-        {
-            try
-            {
-                using var http = CreateClient(apiKey);
-                using var resp = await http.GetAsync($"{ElevenLabsSpeech.BaseUrl}/v1/models");
-                if (resp.IsSuccessStatusCode) return (true, null);
-                if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
-                    return (false, "API Key de ElevenLabs invalida o expirada");
-                var body = await resp.Content.ReadAsStringAsync();
-                return (false, $"Error al validar ElevenLabs (HTTP {(int)resp.StatusCode}): {body}");
-            }
-            catch (Exception ex)
-            {
-                return (false, $"Error al validar ElevenLabs: {ex.Message}");
-            }
-        }
-
         private static HttpClient CreateClient(string apiKey)
         {
             var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };

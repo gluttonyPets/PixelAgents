@@ -534,7 +534,6 @@ Todos los proveedores implementan `IAiProvider`:
 string ProviderType { get; }
 IEnumerable<string> SupportedModuleTypes { get; }
 Task<AiResult> ExecuteAsync(AiExecutionContext context);
-Task<(bool Valid, string? Error)> ValidateKeyAsync(string apiKey);
 ```
 
 Providers registrados:

@@ -175,8 +175,5 @@ public class AudioModuleHandlerTests
             result.EstimatedCost = CostPerCall;
             return Task.FromResult(result);
         }
-
-        public Task<(bool Valid, string? Error)> ValidateKeyAsync(string apiKey) =>
-            Task.FromResult((true, (string?)null));
     }
 }

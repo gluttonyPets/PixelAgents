@@ -49,7 +49,6 @@ public class AgentRuntimeTests
             Calls.Add(context);
             return Task.FromResult(new AiResult { Success = true, TextOutput = Next.TryDequeue(out var n) ? n : reply });
         }
-        public Task<(bool Valid, string? Error)> ValidateKeyAsync(string apiKey) => Task.FromResult((true, (string?)null));
     }
 
     private sealed record Env(AgentRuntime Runtime, FakeProvider Provider, Mock<IPipelineExecutor> Executor,
