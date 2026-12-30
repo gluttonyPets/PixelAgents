@@ -19,6 +19,7 @@ namespace Server.Data
         public DbSet<AgentMessage> AgentMessages => Set<AgentMessage>();
         public DbSet<AgentChange> AgentChanges => Set<AgentChange>();
         public DbSet<TenantSetting> TenantSettings => Set<TenantSetting>();
+        public DbSet<ProviderAccountStatus> ProviderAccountStatuses => Set<ProviderAccountStatus>();
         public DbSet<Project> Projects => Set<Project>();
         public DbSet<ProjectVariable> ProjectVariables => Set<ProjectVariable>();
         public DbSet<ProjectModule> ProjectModules => Set<ProjectModule>();
@@ -592,6 +593,16 @@ namespace Server.Data
                 e.HasKey(x => x.Key);
                 e.Property(x => x.Key).HasMaxLength(200);
                 e.Property(x => x.Value).HasColumnType("text");
+            });
+
+            modelBuilder.Entity<ProviderAccountStatus>(e =>
+            {
+                e.HasKey(x => x.SourceId);
+                e.Property(x => x.SourceId).ValueGeneratedNever();
+                e.Property(x => x.State).IsRequired().HasMaxLength(20);
+                e.Property(x => x.Message).HasColumnType("text");
+                e.Property(x => x.Unit).HasMaxLength(50);
+                e.Property(x => x.Plan).HasMaxLength(100);
             });
 
             // ── ModuleFile ──

@@ -10,6 +10,11 @@ namespace Server.Models
     public record UpdateApiKeyRequest(string Name, string ProviderType, string? Key);
     public record ApiKeyResponse(Guid Id, string Name, string ProviderType, DateTime CreatedAt, DateTime UpdatedAt, int ModulesCount);
 
+    /// <summary>Estado de la cuenta de una credencial. State es null si aun no se ha comprobado.</summary>
+    public record ProviderAccountResponse(Guid SourceId, string SourceType, string Name, string Provider,
+        string? State, bool IsAlert, string? Message, long? Remaining, long? Limit, string? Unit, string? Plan,
+        DateTime? RenewsAt, DateTime? CheckedAt, decimal? Spend30Days);
+
     // ── Rule ──
     public record CreateRuleRequest(string Title, string Content, bool IsActive = true, int SortOrder = 0);
     public record UpdateRuleRequest(string Title, string Content, bool IsActive, int SortOrder);

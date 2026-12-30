@@ -1,9 +1,21 @@
 ﻿@inject ApiClient Api
+@inject ProviderAccountsState Accounts
+@implements IDisposable
 
 <div class="apikeys-page-header">
     <h3>API Keys</h3>
-    <button class="btn btn-primary" @onclick="OpenCreate">+ Nueva API Key</button>
+    <div class="apikeys-page-actions">
+        <button class="btn" @onclick="Accounts.CheckAsync" disabled="@Accounts.Checking">
+            <i class="bi bi-arrow-repeat"></i> @(Accounts.Checking ? "Comprobando..." : "Comprobar saldo")
+        </button>
+        <button class="btn btn-primary" @onclick="OpenCreate">+ Nueva API Key</button>
+    </div>
 </div>
+
+@if (Accounts.CheckFailed)
+{
+    <div class="alert alert-error">No se ha podido hacer la comprobacion. Vuelve a intentarlo en unos segundos.</div>
+}
 
 @if (_loading)
 {
@@ -70,7 +82,7 @@ else if (_keys.Count > 0)
                 <tr>
                     <th class="col-provider">Proveedor</th>
                     <th class="col-name">Nombre</th>
-                    <th class="col-id">ID Corto</th>
+                    <th>Saldo y estado</th>
                     <th class="col-date">Creada</th>
                     <th class="col-usage">Uso</th>
                     <th class="col-actions"></th>
@@ -89,10 +101,8 @@ else if (_keys.Count > 0)
                                 <ProviderIcon Provider="@k.ProviderType" Size="14" />&nbsp;@k.ProviderType
                             </span>
                         </td>
-                        <td><span class="key-name">@k.Name</span></td>
-                        <td>
-                            <span class="key-id" title="@k.Id">@shortId…</span>
-                        </td>
+                        <td><span class="key-name">@k.Name</span><br /><span class="key-id" title="@k.Id">@shortId…</span></td>
+                        <td><AccountStatusCell Account="Accounts.Find(k.Id)" /></td>
                         <td>
                             <span class="key-date" title="@k.CreatedAt.ToString("yyyy-MM-dd HH:mm")">
                                 @RelativeTime(k.CreatedAt)
@@ -283,8 +293,14 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        Accounts.OnChange += Refresh;
         await Load();
+        await Accounts.LoadAsync();
     }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Accounts.OnChange -= Refresh;
 
     private async Task Load()
     {
@@ -392,7 +408,7 @@ else
         try
         {
             var (ok, error) = await Api.CreateApiKeyAsync(new CreateApiKeyRequest(_name, _provider, _key));
-            if (ok) { _showCreate = false; _name = ""; _key = ""; await Load(); }
+            if (ok) { _showCreate = false; _name = ""; _key = ""; await Load(); _ = Accounts.CheckAsync(); }
             else _error = error;
         }
         catch (Exception ex) { _error = $"Error de conexion: {ex.Message}"; }
@@ -405,7 +421,7 @@ else
     private async Task ConfirmDelete(Guid id)
     {
         _confirmDeleteId = null;
-        try { await Api.DeleteApiKeyAsync(id); await Load(); }
+        try { await Api.DeleteApiKeyAsync(id); await Load(); await Accounts.LoadAsync(); }
         catch { }
     }
 
@@ -467,6 +483,7 @@ else
             _editingKey = null;
             _editKey = "";
             await Load();
+            if (newKey is not null) _ = Accounts.CheckAsync();
         }
         catch (Exception ex)
         {

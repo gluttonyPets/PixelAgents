@@ -5397,7 +5397,6 @@ button.tp-card-toggle { cursor: pointer; }
 /* Solo reglas exclusivas de ApiKeys; el estilo base viene de .data-table */
 .apikeys-table .col-provider { width: 160px; }
 .apikeys-table .col-name     { }
-.apikeys-table .col-id       { width: 130px; }
 .apikeys-table .col-date     { width: 130px; }
 .apikeys-table .col-actions  { width: 130px; }
 .apikeys-table .col-usage    { width: 120px; }
@@ -8881,3 +8880,19 @@ td.cell-actions .icon-btn { margin-left: 0.15rem; }
 .messaging-help-steps li { margin-bottom: 0.45rem; }
 .messaging-help-steps ul { margin: 0.25rem 0 0; padding-left: 1.1rem; }
 .messaging-help-steps code { word-break: break-all; }
+
+/* ─── Saldo y estado de las cuentas de proveedores ─────────── */
+.apikeys-page-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.provider-alert { display: flex; align-items: center; gap: 0.7rem; flex-shrink: 0; flex-wrap: wrap; }
+.provider-alert-text { flex: 1; min-width: 12rem; display: flex; flex-direction: column; color: var(--text); }
+.provider-alert-more { flex-shrink: 0; margin: -0.4rem 0 1rem; font-size: 0.82rem; color: var(--text-muted); }
+.provider-alert-close { background: none; border: 0; color: var(--text-muted); cursor: pointer; padding: 0.3rem; }
+.provider-alert-close:hover { color: var(--text); }
+.account-status { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; }
+.account-state { font-size: 0.75rem; font-weight: 500; padding: 0.2rem 0.55rem; border-radius: 999px; white-space: nowrap; background: rgba(156, 163, 175, 0.12); color: var(--text-muted); }
+.account-state-ok { background: rgba(16, 185, 129, 0.12); color: #10b981; }
+.account-state-low { background: rgba(255, 152, 0, 0.15); color: var(--warning); }
+.account-state-depleted,
+.account-state-expired { background: rgba(244, 67, 54, 0.15); color: var(--danger); }
+.account-balance { font-size: 0.8rem; white-space: nowrap; }
+.account-note { font-size: 0.72rem; color: var(--text-muted); }

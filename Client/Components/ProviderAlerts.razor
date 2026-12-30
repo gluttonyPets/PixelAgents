@@ -1,0 +1,101 @@
+@inject ProviderAccountsState Accounts
+@inject AuthStateService AuthState
+@implements IDisposable
+
+@*
+    Aviso global: sale en cualquier pantalla cuando una cuenta se queda sin saldo o
+    caduca. Cerrarlo lo oculta hasta que cambie su estado o se recargue la pagina.
+*@
+@{ var groups = Visible().ToList(); }
+@foreach (var group in groups.Take(MaxAlerts))
+{
+    var first = group.First();
+    <div class="alert @(first.State == "low" ? "alert-warning" : "alert-error") provider-alert" role="alert" @key="group.Key">
+        <i class="bi bi-exclamation-triangle-fill"></i>
+        <span class="provider-alert-text">
+            <strong>@first.Message</strong>
+            <span>@string.Join(", ", group.Select(a => a.Name))</span>
+        </span>
+        <a class="btn btn-sm" href="@SettingsUrl(first)">Ver</a>
+        <button class="btn btn-sm" @onclick="Accounts.CheckAsync" disabled="@Accounts.Checking">
+            @(Accounts.Checking ? "Comprobando..." : "Comprobar ahora")
+        </button>
+        <button class="provider-alert-close" title="Ocultar" aria-label="Ocultar aviso" @onclick="() => Dismiss(group)">
+            <i class="bi bi-x-lg"></i>
+        </button>
+    </div>
+}
+@if (groups.Count > MaxAlerts)
+{
+    <a class="provider-alert-more" href="@SettingsUrl(groups[MaxAlerts].First())">
+        @(groups.Count - MaxAlerts == 1 ? "Hay 1 aviso mas" : $"Hay {groups.Count - MaxAlerts} avisos mas") de otras cuentas
+    </a>
+}
+
+@code {
+    private const int MaxAlerts = 2;
+    private static readonly TimeSpan PollInterval = TimeSpan.FromMinutes(2);
+
+    private readonly HashSet<string> _dismissed = [];
+    private readonly CancellationTokenSource _cts = new();
+    private string? _userEmail;
+
+    private IEnumerable<IGrouping<string, ProviderAccountResponse>> Visible() =>
+        Accounts.Accounts
+            .Where(a => a.IsAlert && !_dismissed.Contains(DismissKey(a)))
+            .OrderBy(a => a.State == "low")
+            .GroupBy(a => $"{a.SourceType}|{a.Provider}|{a.State}|{a.Message}");
+
+    private static string DismissKey(ProviderAccountResponse a) => $"{a.SourceId}|{a.State}";
+
+    private static string SettingsUrl(ProviderAccountResponse a) =>
+        a.SourceType == "Social" ? "/configuracion/redes-sociales" : "/configuracion/apikeys";
+
+    protected override void OnInitialized()
+    {
+        Accounts.OnChange += OnAccountsChanged;
+        AuthState.OnChange += OnAuthChanged;
+        OnAuthChanged();
+        _ = PollAsync();
+    }
+
+    private void OnAccountsChanged()
+    {
+        // Si la cuenta se arregla y vuelve a fallar, el aviso tiene que salir otra vez.
+        _dismissed.IntersectWith(Accounts.Accounts.Select(DismissKey));
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void OnAuthChanged()
+    {
+        var email = AuthState.User?.Email;
+        if (email == _userEmail) return;
+        _userEmail = email;
+        Accounts.Clear();
+        if (email is not null) _ = Accounts.LoadAsync();
+    }
+
+    private async Task PollAsync()
+    {
+        using var timer = new PeriodicTimer(PollInterval);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_cts.Token))
+                if (AuthState.IsAuthenticated) await Accounts.LoadAsync();
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private void Dismiss(IEnumerable<ProviderAccountResponse> accounts)
+    {
+        foreach (var account in accounts) _dismissed.Add(DismissKey(account));
+    }
+
+    public void Dispose()
+    {
+        _cts.Cancel();
+        _cts.Dispose();
+        Accounts.OnChange -= OnAccountsChanged;
+        AuthState.OnChange -= OnAuthChanged;
+    }
+}

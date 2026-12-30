@@ -21,5 +21,6 @@ builder.Services.AddScoped(sp => new HttpClient
 
 builder.Services.AddScoped<ApiClient>();
 builder.Services.AddScoped<AuthStateService>();
+builder.Services.AddScoped<ProviderAccountsState>();
 
 await builder.Build().RunAsync();

@@ -1,4 +1,6 @@
 ﻿@inject ApiClient Api
+@inject ProviderAccountsState Accounts
+@implements IDisposable
 
 <div class="apikeys-page-header">
     <h3>Redes sociales</h3>
@@ -23,6 +25,7 @@ else if (_conns.Count > 0)
                     <th>Plataforma</th>
                     <th>Nombre</th>
                     <th>Canal</th>
+                    <th>Estado</th>
                     <th>Uso</th>
                     <th></th>
                 </tr>
@@ -35,6 +38,7 @@ else if (_conns.Count > 0)
                         <td><span class="badge badge-info">@PlatformLabel(c.Platform)</span></td>
                         <td><span class="key-name">@c.Name</span></td>
                         <td>@(string.IsNullOrWhiteSpace(c.ChannelName) ? c.ChannelId : c.ChannelName)</td>
+                        <td><AccountStatusCell Account="Accounts.Find(c.Id)" /></td>
                         <td>
                             @if (c.ProjectCount > 0)
                             {
@@ -170,7 +174,16 @@ else
     private bool _saving;
     private string? _error;
 
-    protected override async Task OnInitializedAsync() => await Load();
+    protected override async Task OnInitializedAsync()
+    {
+        Accounts.OnChange += Refresh;
+        await Load();
+        await Accounts.LoadAsync();
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Accounts.OnChange -= Refresh;
 
     private async Task Load()
     {
@@ -248,6 +261,7 @@ else
             }
             _showModal = false;
             await Load();
+            _ = Accounts.CheckAsync();
         }
         catch (Exception ex) { _error = $"Error de conexion: {ex.Message}"; }
         finally { _saving = false; }
@@ -259,7 +273,7 @@ else
     private async Task ConfirmDelete(Guid id)
     {
         _confirmDeleteId = null;
-        try { await Api.DeleteSocialConnectionAsync(id); await Load(); }
+        try { await Api.DeleteSocialConnectionAsync(id); await Load(); await Accounts.LoadAsync(); }
         catch { }
     }
 
